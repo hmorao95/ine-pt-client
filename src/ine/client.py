@@ -1,0 +1,719 @@
+"""Cliente Python reutilizável para a API JSON de indicadores do INE (Portugal).
+
+Trata qualquer indicador do INE (não apenas as indústrias intensivas em
+eletricidade deste paper): lê a metainformação, enumera os períodos, obtém os
+dados por qualquer combinação de dimensões e devolve um DataFrame tidy com a
+data já convertida e o valor numérico.
+
+Dois pontos de acesso (documentados em https://www.ine.pt, «API de indicadores»):
+
+* ``pindica.jsp``     (op=2) devolve os dados de um indicador (``varcd``);
+* ``pindicaMeta.jsp`` devolve a metainformação (dimensões e categorias).
+
+Particularidades da API que este cliente esconde:
+
+* Sem ``Dim1``, ``pindica`` devolve apenas o último período. Para obter a série
+  completa enumeram-se os códigos de período (da metainformação) e pedem-se em
+  blocos, com ``Dim1`` separado por vírgula. Se a API só devolver um período por
+  pedido, passa-se automaticamente a pedir período a período.
+* Um indicador tem N dimensões. A dimensão 1 é sempre o tempo. A geografia vem
+  nos campos ``geocod``/``geodsg``; as restantes em ``dim_N``/``dim_N_t``.
+* O rótulo do período em ``Dados`` é textual («Janeiro de 2025»); a metainformação
+  liga rótulo, código (``S3A202501``) e ``categ_ord`` (``20250101``), a fonte
+  mais fiável para a data.
+* As respostas são UTF-8 (força-se, porque nem sempre é anunciado).
+
+Exemplo::
+
+    from ine import INEClient
+    ine = INEClient()
+    md = ine.metadados("0011889")           # produção industrial
+    print(md.nome, md.periodicidade)
+    df = ine.obter("0011889", dims={3: ["17", "20"]}, inicio="2015-01-01")
+
+Este módulo não guarda estado nem cache; a cache incremental fica a cargo de
+quem o usa (ver ``ine_eii.py``).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import unicodedata
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, TypeVar
+
+import pandas as pd
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from datetime import date
+
+    from pandas.api.typing import NaTType
+
+logger = logging.getLogger("ine")
+
+_T = TypeVar("_T")
+
+# --------------------------------------------------------------------------- #
+# Constantes
+# --------------------------------------------------------------------------- #
+
+BASE_URL = "https://www.ine.pt/ine/json_indicador/pindica.jsp"
+META_URL = "https://www.ine.pt/ine/json_indicador/pindicaMeta.jsp"
+DEFAULT_LANG = "PT"
+
+# Campos de cada registo de dados que não são dimensões (tratados à parte).
+_CAMPOS_NAO_DIM = {"valor", "ind_string", "sinal_conv", "sinal_conv_desc"}
+
+_ORD_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")  # categ_ord: AAAAMMDD
+_CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
+_CODIGO_AAAAMM_RE = re.compile(r"(\d{4})(\d{2})(?!\d)")  # ex. S3A200501 -> 2005,01
+_TRIMESTRE_RE = re.compile(r"(\d)\s*\.?\s*(?:º|o)?\s*trimestre")
+_ANO_RE = re.compile(r"(\d{4})")
+
+_MESES = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+_TRIMESTRES_ANO = 4
+_MESES_ANO = 12
+
+
+# --------------------------------------------------------------------------- #
+# Utilitários de texto e número
+# --------------------------------------------------------------------------- #
+
+
+def sem_acentos(texto: object) -> str:
+    """Remove acentos e passa a minúsculas, para comparações robustas.
+
+    Args:
+        texto: Texto de entrada (convertido para str).
+
+    Returns:
+        str: Texto sem sinais diacríticos e em minúsculas.
+    """
+    # NFKD separa cada letra acentuada da respetiva marca combinante.
+    norm = unicodedata.normalize("NFKD", str(texto))
+    return "".join(c for c in norm if not unicodedata.combining(c)).lower()
+
+
+# Cascata de interpretações por ordem de prioridade: os vários retornos são o desenho.
+# ruff: ignore[complex-structure, too-many-return-statements]
+def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaTType:
+    """Converte uma chave temporal do INE numa data (primeiro dia do período).
+
+    Usa primeiro ``categ_ord`` (AAAAMMDD), quando disponível, por ser inequívoco.
+    Caso contrário interpreta o código ou o rótulo, aceitando dados anuais,
+    trimestrais e mensais.
+
+    Args:
+        chave: Código («S3A200501») ou rótulo («Janeiro de 2005») do período.
+        ordem: Valor ``categ_ord`` da metainformação (AAAAMMDD), se conhecido.
+
+    Returns:
+        pd.Timestamp: Data correspondente, ou ``pd.NaT`` se nada coincidir.
+    """
+    # 1) categ_ord é a fonte mais fiável: AAAAMMDD já traz ano, mês e dia.
+    if ordem:
+        m = _ORD_RE.match(str(ordem).strip())
+        if m:
+            ano_o, mes_o, dia_o = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            return pd.Timestamp(year=ano_o, month=max(mes_o, 1), day=max(dia_o, 1))
+
+    texto = str(chave)
+    # 2) AAAA<sep>MM (ex. o '2019-03' em 'S7M2019-03').
+    m = _CODIGO_MES_RE.search(texto)
+    if m:
+        return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
+
+    sa = sem_acentos(texto)
+    # 3) Rótulo trimestral (ex. '1.º Trimestre de 2020').
+    mt = _TRIMESTRE_RE.search(sa)
+    ano = _ANO_RE.search(sa)
+    if mt and ano:
+        trimestre = int(mt.group(1))
+        if 1 <= trimestre <= _TRIMESTRES_ANO:
+            return pd.Timestamp(
+                year=int(ano.group(1)), month=(trimestre - 1) * 3 + 1, day=1
+            )
+    # 4) Rótulo mensal em português (ex. 'Maio de 2026').
+    if ano:
+        for nome, mes in _MESES.items():
+            if nome in sa:
+                return pd.Timestamp(year=int(ano.group(1)), month=mes, day=1)
+    # 5) Código com AAAAMM colado (ex. o '200501' em 'S3A200501').
+    m6 = _CODIGO_AAAAMM_RE.search(texto)
+    if m6:
+        ano6, mes6 = int(m6.group(1)), int(m6.group(2))
+        if 1 <= mes6 <= _MESES_ANO:
+            return pd.Timestamp(year=ano6, month=mes6, day=1)
+    # 6) Só ano (dados anuais): primeiro dia do ano.
+    if ano:
+        return pd.Timestamp(year=int(ano.group(1)), month=1, day=1)
+    return pd.NaT
+
+
+def to_number(serie: pd.Series) -> pd.Series:
+    """Converte uma série de texto em número, tolerando a notação europeia.
+
+    Aceita vírgula como separador decimal e ponto como separador de milhares
+    (ex. ``'1.234,5'``), tal como o campo ``ind_string`` do INE. O campo
+    ``valor`` já vem com ponto decimal e passa sem alterações.
+
+    Args:
+        serie: Série com valores em texto.
+
+    Returns:
+        pd.Series: Série numérica; valores não convertíveis ficam NaN.
+    """
+    s = serie.astype("string").str.strip()
+    # Com ponto e vírgula, o ponto é milhar (ex. '1.234,5'): remove-se.
+    ambos = s.str.contains(".", regex=False) & s.str.contains(",", regex=False)
+    s = s.mask(ambos, s.str.replace(".", "", regex=False))
+    # A vírgula decimal passa a ponto para o pandas interpretar.
+    s = s.str.replace(",", ".", regex=False)
+    return pd.to_numeric(s, errors="coerce")
+
+
+def _blocos(seq: Sequence[_T], n: int) -> Iterator[list[_T]]:
+    """Divide uma sequência em blocos consecutivos de tamanho ``n``.
+
+    Args:
+        seq: Sequência a dividir.
+        n: Número máximo de elementos por bloco.
+
+    Yields:
+        list: Sublistas com até ``n`` elementos, por ordem.
+    """
+    for i in range(0, len(seq), n):
+        yield list(seq[i : i + n])
+
+
+# --------------------------------------------------------------------------- #
+# Metainformação: classes de dados
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Categoria:
+    """Uma categoria de uma dimensão de um indicador."""
+
+    dim_num: int
+    codigo: str
+    descricao: str
+    ordem: str | None = None
+    nivel: str | None = None
+
+    @property
+    def data(self) -> pd.Timestamp | NaTType:
+        """Data da categoria, quando ela representa um período (dimensão 1)."""
+        return parse_periodo(self.codigo, self.ordem)
+
+
+@dataclass
+class Dimensao:
+    """Uma dimensão de um indicador e as suas categorias."""
+
+    num: int
+    descricao: str
+    categorias: list[Categoria]
+
+    @property
+    def codigos(self) -> list[str]:
+        """Códigos das categorias, pela ordem em que estão guardadas."""
+        return [c.codigo for c in self.categorias]
+
+    def por_codigo(self) -> dict[str, Categoria]:
+        """Mapa código -> categoria."""
+        return {c.codigo: c for c in self.categorias}
+
+    def por_descricao(self) -> dict[str, Categoria]:
+        """Mapa descrição -> categoria (útil para ligar o rótulo de ``Dados``)."""
+        return {c.descricao: c for c in self.categorias}
+
+
+@dataclass
+class Metadados:
+    """Metainformação de um indicador do INE."""
+
+    varcd: str
+    nome: str
+    periodicidade: str | None
+    primeiro: str | None
+    ultimo: str | None
+    unidade: str | None
+    potencia10: str | None
+    decimais: str | None
+    atualizado: str | None
+    dimensoes: list[Dimensao]
+
+    def dimensao(self, num: int) -> Dimensao | None:
+        """Devolve a dimensão com o número dado, ou None."""
+        for d in self.dimensoes:
+            if d.num == num:
+                return d
+        return None
+
+    @property
+    def dim_tempo(self) -> Dimensao | None:
+        """A dimensão temporal (número 1), por convenção do INE."""
+        return self.dimensao(1)
+
+
+# --------------------------------------------------------------------------- #
+# Cliente
+# --------------------------------------------------------------------------- #
+
+
+class INEClient:
+    """Cliente HTTP para a API JSON de indicadores do INE.
+
+    Reutilizável entre indicadores e projetos. Não guarda cache; mantém apenas
+    uma sessão HTTP com retentativas.
+
+    Args:
+        lang: Idioma das respostas ('PT' ou 'EN').
+        timeout: Par (ligação, leitura) em segundos.
+        pausa: Segundos entre pedidos no modo rápido (vários períodos por pedido).
+        pausa_lento: Segundos entre pedidos no modo lento (período a período).
+        tam_bloco: Períodos por pedido (Dim1 separados por vírgula).
+        tentativas: Número de retentativas em erros transitórios.
+        backoff: Fator de espera exponencial entre retentativas.
+        session: Sessão ``requests`` a reutilizar; se None, cria uma.
+    """
+
+    # Parâmetros HTTP independentes, todos com valor por omissão.
+    # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+    def __init__(
+        self,
+        lang: str = DEFAULT_LANG,
+        timeout: tuple[float, float] = (20, 120),
+        pausa: float = 0.7,
+        pausa_lento: float = 1.5,
+        tam_bloco: int = 36,
+        tentativas: int = 4,
+        backoff: float = 2.0,
+        session: requests.Session | None = None,
+    ) -> None:
+        """Guarda a configuração e cria (ou reutiliza) a sessão HTTP."""
+        self.lang = lang
+        self.timeout = timeout
+        self.pausa = pausa
+        self.pausa_lento = pausa_lento
+        self.tam_bloco = tam_bloco
+        self.session = session or self._make_session(tentativas, backoff)
+        # Modo de pedido detetado no primeiro bloco de cada série (ver _pedir_blocos).
+        self._modo_multi: bool | None = None
+
+    # -- HTTP ------------------------------------------------------------- #
+
+    @staticmethod
+    def _make_session(tentativas: int, backoff: float) -> requests.Session:
+        """Cria uma sessão HTTP com retentativas e backoff exponencial."""
+        # Retenta em erros transitórios (429 e 5xx) com espera exponencial.
+        retry = Retry(
+            total=tentativas,
+            backoff_factor=backoff,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=("GET",),
+        )
+        session = requests.Session()
+        session.mount("https://", HTTPAdapter(max_retries=retry))
+        return session
+
+    def _get(self, url: str, params: dict[str, Any]) -> str:
+        """Faz um GET e devolve o texto da resposta, forçando UTF-8.
+
+        Args:
+            url: Endpoint da API.
+            params: Parâmetros do pedido.
+
+        Returns:
+            str: Corpo da resposta em UTF-8.
+
+        Raises:
+            requests.HTTPError: Se o servidor devolver um estado de erro.
+        """
+        resp = self.session.get(url, params=params, timeout=self.timeout)
+        resp.raise_for_status()
+        # A API nem sempre anuncia a codificação; força-se UTF-8 para preservar acentos.
+        resp.encoding = "utf-8"
+        return resp.text
+
+    # -- Metainformação --------------------------------------------------- #
+
+    def metadados(self, varcd: str, lang: str | None = None) -> Metadados:
+        """Lê e estrutura a metainformação de um indicador.
+
+        Args:
+            varcd: Código do indicador (``varcd`` do INE).
+            lang: Idioma; se None, usa o do cliente.
+
+        Returns:
+            Metadados: Dimensões (com categorias) e atributos do indicador.
+
+        Raises:
+            ValueError: Se a resposta não contiver metainformação utilizável.
+        """
+        lang = lang or self.lang
+        node = self._node(self._get(META_URL, {"varcd": varcd, "lang": lang}))
+        dims_raw = node.get("Dimensoes", {}) or {}
+
+        # Descricao_Dim: nome de cada dimensão, por número.
+        nomes: dict[int, str] = {}
+        for d in _como_lista(dims_raw.get("Descricao_Dim")):
+            if isinstance(d, dict) and d.get("dim_num") is not None:
+                nomes[int(d["dim_num"])] = d.get("abrv") or d.get("descricao") or ""
+
+        # Categoria_Dim: dicionário {Dim_NumX_...: [registo]} agrupado por dim_num.
+        por_dim: dict[int, list[Categoria]] = {}
+        for bloco in _como_lista(dims_raw.get("Categoria_Dim")):
+            if not isinstance(bloco, dict):
+                continue
+            for valor in bloco.values():
+                rec = valor[0] if isinstance(valor, list) and valor else valor
+                if not isinstance(rec, dict) or rec.get("dim_num") is None:
+                    continue
+                num = int(rec["dim_num"])
+                cat = Categoria(
+                    dim_num=num,
+                    codigo=str(rec.get("categ_cod") or rec.get("cat_id") or ""),
+                    descricao=str(rec.get("categ_dsg") or ""),
+                    ordem=(
+                        str(rec["categ_ord"])
+                        if rec.get("categ_ord") is not None
+                        else None
+                    ),
+                    nivel=(
+                        str(rec["categ_nivel"])
+                        if rec.get("categ_nivel") is not None
+                        else None
+                    ),
+                )
+                por_dim.setdefault(num, []).append(cat)
+
+        # A dimensão 1 (tempo) ordena-se cronologicamente por categ_ord.
+        dimensoes = []
+        for num in sorted(set(nomes) | set(por_dim)):
+            cats = por_dim.get(num, [])
+            if num == 1:
+                cats = sorted(cats, key=lambda c: c.ordem or c.codigo)
+            dimensoes.append(
+                Dimensao(num=num, descricao=nomes.get(num, ""), categorias=cats)
+            )
+
+        return Metadados(
+            varcd=str(node.get("IndicadorCod") or varcd),
+            nome=str(node.get("IndicadorNome") or node.get("IndicadorDsg") or ""),
+            periodicidade=node.get("Periodic"),
+            primeiro=node.get("PrimeiroPeriodo"),
+            ultimo=node.get("UltimoPeriodo"),
+            unidade=node.get("UnidadeMedida"),
+            potencia10=node.get("Potencia10"),
+            decimais=node.get("PrecisaoDecimal"),
+            atualizado=node.get("DataUltimaAtualizacao"),
+            dimensoes=dimensoes,
+        )
+
+    def periodos(
+        self, varcd: str, metadados: Metadados | None = None
+    ) -> list[Categoria]:
+        """Devolve as categorias da dimensão temporal, por ordem cronológica.
+
+        Args:
+            varcd: Código do indicador.
+            metadados: Metainformação já lida (evita novo pedido); opcional.
+
+        Returns:
+            list[Categoria]: Períodos ordenados; vazio se não houver dimensão
+                temporal.
+        """
+        md = metadados or self.metadados(varcd)
+        dim = md.dim_tempo
+        return list(dim.categorias) if dim else []
+
+    def titulo(self, varcd: str) -> str:
+        """Devolve o nome do indicador (atalho sobre ``metadados``)."""
+        return self.metadados(varcd).nome
+
+    # -- Dados ------------------------------------------------------------ #
+
+    def obter_bruto(
+        self, varcd: str, lang: str | None = None, **filtros: str
+    ) -> dict[str, Any]:
+        """Faz um único pedido de dados e devolve o JSON já descodificado.
+
+        Args:
+            varcd: Código do indicador.
+            lang: Idioma; se None, usa o do cliente.
+            **filtros: Filtros de dimensão, ex. ``Dim1='S3A202501'``,
+                ``Dim3='17,20'``.
+
+        Returns:
+            dict: Nó de dados (com chaves ``Dados``, ``IndicadorDsg``, ...).
+        """
+        params = {"op": 2, "varcd": varcd, "lang": lang or self.lang, **filtros}
+        return self._node(self._get(BASE_URL, params))
+
+    # Todos os argumentos depois de varcd são keyword-only e opcionais.
+    # ruff: ignore[too-many-arguments]
+    def obter(
+        self,
+        varcd: str,
+        *,
+        dims: Mapping[int, str | Sequence[str]] | None = None,
+        inicio: str | date | None = None,
+        fim: str | date | None = None,
+        metadados: Metadados | None = None,
+        lang: str | None = None,
+        tam_bloco: int | None = None,
+    ) -> pd.DataFrame:
+        """Obtém a série de um indicador como DataFrame tidy.
+
+        Enumera os períodos da metainformação (a menos que ``dims[1]`` os fixe),
+        recorta a janela ``[inicio, fim]`` e pede os dados em blocos. Mantém
+        constantes os filtros das outras dimensões.
+
+        Args:
+            varcd: Código do indicador.
+            dims: Filtros por dimensão: número da dimensão -> código ou lista de
+                códigos. A dimensão 1 (tempo), se dada, fixa os períodos a obter;
+                as restantes filtram o pedido no servidor. Se None, obtém tudo.
+            inicio: Data mínima (inclusive) para recortar os períodos; opcional.
+            fim: Data máxima (inclusive); opcional.
+            metadados: Metainformação já lida; opcional (evita novo pedido).
+            lang: Idioma; se None, usa o do cliente.
+            tam_bloco: Períodos por pedido; se None, usa o do cliente.
+
+        Returns:
+            pd.DataFrame: Uma linha por período e combinação de dimensões, com
+                colunas ``varcd``, ``indicador``, ``periodo_cod``, ``periodo``
+                (Timestamp), ``periodo_label``, os campos de dimensão originais
+                (``geocod``/``geodsg``, ``dim_N``/``dim_N_t``), ``sinal_conv`` (se
+                existir) e ``valor`` (numérico). Vazio se não houver dados.
+        """
+        lang = lang or self.lang
+        tam_bloco = tam_bloco or self.tam_bloco
+        md = metadados or self.metadados(varcd)
+        dims = dict(dims or {})
+
+        # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
+        filtros_fixos = {
+            f"Dim{num}": _juntar(cods) for num, cods in dims.items() if num != 1
+        }
+
+        # Períodos a obter: os dados por dims[1], ou todos os da metainformação.
+        cats = md.dim_tempo.categorias if md.dim_tempo else []
+        ord_por_cod = {c.codigo: c.ordem for c in cats}
+        if 1 in dims:
+            periodos = [str(c) for c in _como_lista(dims[1])]
+        else:
+            periodos = [c.codigo for c in cats]
+            if inicio is not None:
+                ini = pd.Timestamp(inicio)
+                periodos = [c.codigo for c in cats if c.data >= ini]
+            if fim is not None:
+                f = pd.Timestamp(fim)
+                periodos = [
+                    p for p in periodos if parse_periodo(p, ord_por_cod.get(p)) <= f
+                ]
+
+        if not periodos:
+            logger.warning("varcd=%s: sem períodos para obter.", varcd)
+            return pd.DataFrame()
+
+        frames: list[pd.DataFrame] = []
+        for i, bloco in enumerate(_blocos(periodos, tam_bloco)):
+            frames.extend(
+                self._tidy(node, md)
+                for node in self._pedir_blocos(varcd, lang, bloco, filtros_fixos, i)
+            )
+
+        if not frames:
+            return pd.DataFrame()
+        df = pd.concat(frames, ignore_index=True)
+        # Recorta a janela também no resultado (o modo dims[1] não a aplicou acima).
+        if inicio is not None:
+            df = df[df["periodo"] >= pd.Timestamp(inicio)]
+        if fim is not None:
+            df = df[df["periodo"] <= pd.Timestamp(fim)]
+        return df.reset_index(drop=True)
+
+    def _pedir_blocos(
+        self,
+        varcd: str,
+        lang: str,
+        bloco: list[str],
+        filtros_fixos: dict[str, str],
+        indice_bloco: int,
+    ) -> Iterator[dict[str, Any]]:
+        """Pede um bloco de períodos, adaptando-se ao modo aceite pela API.
+
+        No primeiro bloco deteta se a API devolve vários períodos por pedido
+        (Dim1 por vírgula). Se não, passa a pedir período a período. O modo
+        detetado guarda-se em ``self._modo_multi`` durante a chamada a ``obter``.
+
+        Yields:
+            dict: Nós de dados de cada pedido feito para o bloco.
+        """
+        # Reinicia a deteção no primeiro bloco de cada série.
+        if indice_bloco == 0:
+            self._modo_multi = None
+
+        if self._modo_multi is None:
+            node = self.obter_bruto(
+                varcd, lang=lang, Dim1=_juntar(bloco), **filtros_fixos
+            )
+            n = len(node.get("Dados") or {})
+            self._modo_multi = n > 1
+            logger.info(
+                "     vários períodos por pedido: %s",
+                "sim" if self._modo_multi else "não (mais lento)",
+            )
+            yield node
+            time.sleep(self.pausa if self._modo_multi else self.pausa_lento)
+            if self._modo_multi:
+                return
+            # Modo lento: o teste devolveu 1 período; os restantes pedem-se um a um.
+            resto = bloco[1:] if len(bloco) > 1 else []
+            for cod in resto:
+                yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
+                time.sleep(self.pausa_lento)
+            return
+
+        if self._modo_multi:
+            yield self.obter_bruto(
+                varcd, lang=lang, Dim1=_juntar(bloco), **filtros_fixos
+            )
+            time.sleep(self.pausa)
+        else:
+            for cod in bloco:
+                yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
+                time.sleep(self.pausa_lento)
+
+    # -- Conversão -------------------------------------------------------- #
+
+    @staticmethod
+    def _tidy(node: dict[str, Any], md: Metadados) -> pd.DataFrame:
+        """Converte um nó de dados (resposta pindica) num DataFrame tidy.
+
+        Args:
+            node: Nó com chave ``Dados`` (um pedido).
+            md: Metainformação, para ligar rótulo, código e data do período.
+
+        Returns:
+            pd.DataFrame: Linhas tidy; vazio se o nó não tiver dados.
+        """
+        dados = node.get("Dados")
+        if not dados:
+            return pd.DataFrame()
+        indicador = node.get("IndicadorDsg") or md.nome
+        varcd = str(node.get("IndicadorCod") or md.varcd)
+
+        # Liga o rótulo do período ('Janeiro de 2025') ao código e à ordem.
+        cat_por_desc = md.dim_tempo.por_descricao() if md.dim_tempo else {}
+
+        frames = []
+        for rotulo, registos in dados.items():
+            bloco = pd.DataFrame(registos)
+            cat = cat_por_desc.get(rotulo)
+            bloco.insert(0, "periodo_cod", cat.codigo if cat else "")
+            # Um NaT escalar é aceite em runtime; os stubs do pandas omitem NaTType.
+            bloco.insert(
+                1,
+                "periodo",
+                parse_periodo(rotulo, cat.ordem if cat else None),  # type: ignore[arg-type]
+            )
+            bloco.insert(2, "periodo_label", rotulo)
+            frames.append(bloco)
+        df = pd.concat(frames, ignore_index=True)
+
+        # Valor numérico: prefere 'valor' (ponto decimal); recorre a 'ind_string'.
+        col = (
+            "valor"
+            if "valor" in df.columns
+            else ("ind_string" if "ind_string" in df.columns else None)
+        )
+        df["valor"] = to_number(df[col]) if col else pd.NA
+
+        df.insert(0, "varcd", varcd)
+        df.insert(1, "indicador", indicador)
+
+        # Ordena as colunas: chaves, dimensões, sinais de convenção, valor.
+        dim_cols = [
+            c
+            for c in df.columns
+            if c
+            not in {
+                "varcd",
+                "indicador",
+                "periodo_cod",
+                "periodo",
+                "periodo_label",
+                "valor",
+                "ind_string",
+                "sinal_conv",
+                "sinal_conv_desc",
+            }
+        ]
+        sinais = [c for c in ("sinal_conv", "sinal_conv_desc") if c in df.columns]
+        ordem = [
+            "varcd",
+            "indicador",
+            "periodo_cod",
+            "periodo",
+            "periodo_label",
+            *dim_cols,
+            *sinais,
+            "valor",
+        ]
+        return df[ordem]
+
+    # -- Auxiliares privados ---------------------------------------------- #
+
+    @staticmethod
+    def _node(txt: str) -> dict[str, Any]:
+        """Descodifica a resposta JSON e devolve o nó (desembrulha lista de 1)."""
+        raw = json.loads(txt)
+        node = raw[0] if isinstance(raw, list) and raw else raw
+        if not isinstance(node, dict):
+            msg = "resposta da API do INE sem objeto utilizável"
+            # Contrato documentado (e testado): resposta malformada é ValueError.
+            raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
+        return node
+
+
+# --------------------------------------------------------------------------- #
+# Auxiliares de módulo
+# --------------------------------------------------------------------------- #
+
+
+def _como_lista(x: object) -> list[Any]:
+    """Normaliza para lista: o INE ora devolve um dict solto, ora uma lista."""
+    if x is None:
+        return []
+    return x if isinstance(x, list) else [x]
+
+
+def _juntar(cods: str | Iterable[str]) -> str:
+    """Junta um código ou vários (separados por vírgula), como a API espera."""
+    if isinstance(cods, str):
+        return cods
+    return ",".join(str(c) for c in cods)
