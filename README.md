@@ -39,50 +39,39 @@ caching is left to the caller.
 Code identifiers, docstrings and output columns are in Portuguese, following
 INE's own naming (`obter` = fetch, `periodo` = period, `valor` = value).
 
-## Quickstart
+## Installation
 
 You need [git](https://git-scm.com/downloads) and
 [uv](https://docs.astral.sh/uv/) installed.
 
 ```bash
-# 1. Get the code
 git clone https://github.com/hmorao95/fetch_ine_pt.git
 cd fetch_ine_pt
-
-# 2. Install it (uv creates a .venv and pulls dependencies)
 uv sync
-
-# 3. Inspect an indicator: dimensions, categories, frequency
-uv run ine 0011889
-
-# 4. Also print a sample of the data from 2015 onwards
-uv run ine 0011889 --dados --inicio 2015-01-01
 ```
 
-`0011889` is the industrial production index by CAE Rev. 3 division (base
-2021, monthly).
-
-To install it into another project instead:
+To use it from another uv project instead:
 
 ```bash
-pip install "ine @ git+https://github.com/hmorao95/fetch_ine_pt.git"
+uv add "ine @ git+https://github.com/hmorao95/fetch_ine_pt.git"
 ```
 
-Requires Python 3.10 or newer.
+The distribution and the import name are both `ine`. Requires Python 3.10 or
+newer. No API key or other secret is needed.
 
-## Usage from Python
+## Usage
 
 ```python
 from ine import INEClient
 
-cliente = INEClient()                        # lang="PT" by default; "EN" also works
+cliente = INEClient()  # lang="PT" by default; "EN" also works
 
-md = cliente.metadados("0011889")            # name, frequency, dimensions
+md = cliente.metadados("0011889")  # name, frequency, dimensions
 print(md.nome, md.periodicidade, md.unidade)
 for d in md.dimensoes:
     print(d.num, d.descricao, len(d.categorias))
 
-periodos = cliente.periodos("0011889", md)   # time categories, in chronological order
+periodos = cliente.periodos("0011889", md)  # time categories, in chronological order
 
 # Tidy series, filtered on dimension 3 (CAE) and clipped to a window:
 df = cliente.obter(
@@ -90,7 +79,7 @@ df = cliente.obter(
     dims={3: ["17", "20"]},
     inicio="2015-01-01",
     fim="2019-12-31",
-    metadados=md,                            # optional: saves a metadata request
+    metadados=md,  # optional: saves a metadata request
 )
 ```
 
@@ -118,29 +107,37 @@ number, accepting European notation such as `1.234,5`).
 
 ## Command line
 
+The `ine` command is generated with [python-fire](https://github.com/google/python-fire);
+each subcommand mirrors a client method:
+
 ```bash
-ine VARCD [--lang PT|EN] [--dados] [--inicio AAAA-MM-DD] [--fim AAAA-MM-DD]
+uv run ine metadados 0011889                     # dimensions, categories, frequency
+uv run ine periodos 0011889                      # time periods, in chronological order
+uv run ine titulo 0011889                        # indicator name
+uv run ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
+uv run ine obter 0011889 --inicio 2015-01-01 --out ipi.csv   # or .json
+uv run ine inspecionar 0011889 --dados --inicio 2015-01-01   # metadata plus a data sample
+uv run ine metadados 0011889 --lang EN
+uv run ine --help
 ```
 
+`0011889` is the industrial production index by CAE Rev. 3 division (base
+2021, monthly). A bare output filename is written under `outputs/`.
 `python -m ine ...` works too.
+
+The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
+[--fim ...] [--lang ...]`, still works: it runs `inspecionar`.
 
 ## Development
 
-```bash
-uv sync                        # install with the dev group
-uv run pre-commit install      # optional: run the hooks on every commit
-uv run ruff check .
-uv run ruff format --check src tests examples
-uv run mypy
-uv run pytest
-```
-
-The test suite does not touch the network: it replaces `INEClient._get` with a
-fake API that serves JSON in the real `pindica` / `pindicaMeta` format. One
-optional test runs against the live API:
+See [AGENTS.md](AGENTS.md) for the quality gate (ruff, codespell, deptry,
+interrogate, strict mypy, ty and pytest), which CI runs on every push. The tests
+replace `INEClient._get` with a fake API that serves JSON in the real
+`pindica` / `pindicaMeta` format, so they never call the API. One optional test,
+marked `live`, runs against the real API and is excluded by default:
 
 ```bash
-INE_LIVE_TESTS=1 uv run pytest tests/test_client.py::test_live_producao_industrial
+uv run pytest -m live
 ```
 
 ## Origin
@@ -150,6 +147,13 @@ electricity-intensive industries, where it feeds the composite indices of
 industrial production, turnover, employment, hours, wages and producer prices
 by CAE division.
 
+## Citation
+
+If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
+
+> Morão, H. (2026). *ine* (version 0.1.0). https://github.com/hmorao95/fetch_ine_pt
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The statistics are published by Statistics
+Portugal (INE). This project is not affiliated with or endorsed by INE.

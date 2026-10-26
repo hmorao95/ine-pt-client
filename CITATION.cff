@@ -22,3 +22,11 @@ keywords:
   - ine
   - instituto nacional de estatistica
   - open data
+  - python
+references:
+  - type: data
+    title: "Statistics Portugal (INE) JSON indicator API"
+    authors:
+      - name: "Instituto Nacional de Estatística (Statistics Portugal)"
+    url: "https://www.ine.pt"
+    notes: "Underlying statistics accessed through the pindica and pindicaMeta endpoints."

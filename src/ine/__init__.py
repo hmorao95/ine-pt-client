@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ine.cli import main
+
 # Reexporta a superfície pública, para que se possa fazer
 # `from ine import INEClient` sem ir aos submódulos.
 from ine.client import (
@@ -30,6 +32,7 @@ __all__ = [
     "INEClient",
     "Metadados",
     "__version__",
+    "main",
     "parse_periodo",
     "sem_acentos",
     "to_number",

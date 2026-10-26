@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CLI (breaking for the argument syntax only):** the `ine` command is now a
+  python-fire interface (`ine.cli`) with subcommands `metadados`, `periodos`,
+  `titulo`, `obter` (prints the table, or writes `.csv`/`.json` with `--out`;
+  a bare filename goes under `outputs/`) and `inspecionar`. The earlier form
+  `ine VARCD [--dados] [--inicio ...] [--fim ...] [--lang ...]` still works and
+  runs `inspecionar`, with the same output. Expected errors (HTTP failure,
+  unusable response, unsupported extension) print one line and exit with
+  code 1. The console script now points to `ine.cli:main`;
+  `from ine.__main__ import main` still works and `main` is also exported as
+  `ine.main`.
+- Tooling aligned with the owner's reference wrapper (`eia-api`): the ruff rule
+  set adds `DOC`, `PT` and `T10` (and uses `TC`); codespell, deptry and
+  interrogate are configured in `pyproject.toml`; mypy is strict on the tests
+  too and no longer pins `python_version`; `ty` runs alongside mypy. Typing stubs
+  and `ty` moved to a `typing` dependency group (installed by default).
+- The live API test is marked `live` and deselected by default
+  (`uv run pytest -m live`) instead of being gated by `INE_LIVE_TESTS=1`.
+- CI runs ruff (lint and format), codespell, deptry, interrogate, mypy, ty and
+  pytest; pre-commit uses the upstream hooks plus local mypy and ty.
+- Docstrings document `Returns`/`Raises` throughout (no behaviour change).
+  `_juntar` accepts any iterable of codes and converts each to text, as it
+  already did at runtime.
+
+### Added
+
+- `py.typed` marker (PEP 561), so type checkers use the package's annotations.
+- `fire` runtime dependency.
+- `AGENTS.md` and `CLAUDE.md` (contributor and agent guide), a
+  `publish.yml` release workflow, and a Citation section in the README.
+- A test that the version agrees across `pyproject.toml`, `CITATION.cff`, the
+  README citation and `ine.__version__`.
+
 ## [0.1.0] - 2026-09-25
 
 ### Added
@@ -30,3 +64,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full type annotations (strict `mypy`) and the house `ruff` rule set. No
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
+
+[Unreleased]: https://github.com/hmorao95/fetch_ine_pt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/fetch_ine_pt/releases/tag/v0.1.0

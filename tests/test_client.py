@@ -2,14 +2,13 @@
 
 Os testes principais não tocam na rede: simulam as respostas da API ao nível de
 ``INEClient._get``, com JSON no formato real (observado em ``pindica.jsp`` e
-``pindicaMeta.jsp``). Há ainda um teste opcional contra a API real, saltado a
-menos que ``INE_LIVE_TESTS=1`` esteja definido.
+``pindicaMeta.jsp``). Há ainda um teste opcional contra a API real, marcado
+``live`` e excluído por omissão (corre com ``uv run pytest -m live``).
 """
 
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import pandas as pd
@@ -185,14 +184,22 @@ class FakeAPI:
 
 
 @pytest.fixture
-def cliente():
+def cliente() -> INEClient:
     """Cliente com pausas a zero (não dorme nos testes)."""
     return INEClient(pausa=0, pausa_lento=0)
 
 
 def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
     """Liga o cliente à API simulada, substituindo o acesso HTTP."""
-    cliente._get = fake.get  # type: ignore[method-assign]
+    # Substituir o método na instância é o objetivo deste duplo de teste.
+    cliente._get = fake.get  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+
+
+def _dim(md: Metadados, num: int) -> Dimensao:
+    """Devolve a dimensão ``num``, falhando o teste se não existir."""
+    dim = md.dimensao(num)
+    assert dim is not None
+    return dim
 
 
 # --------------------------------------------------------------------------- #
@@ -200,14 +207,14 @@ def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_sem_acentos():
+def test_sem_acentos() -> None:
     """Remove acentos e passa a minúsculas."""
     assert sem_acentos("Março") == "marco"
     assert sem_acentos("ÁÉÍ Ção") == "aei cao"
 
 
 @pytest.mark.parametrize(
-    "chave, ordem, esperado",
+    ("chave", "ordem", "esperado"),
     [
         ("S3A200501", "20050101", "2005-01-01"),  # mensal via categ_ord
         ("Janeiro de 2005", None, "2005-01-01"),  # mensal via rótulo
@@ -220,45 +227,48 @@ def test_sem_acentos():
         ("2018", None, "2018-01-01"),  # anual via rótulo
     ],
 )
-def test_parse_periodo_ok(chave, ordem, esperado):
+def test_parse_periodo_ok(
+    chave: str, ordem: str | None, esperado: pd.Timestamp
+) -> None:
     """Interpreta códigos e rótulos mensais, trimestrais e anuais."""
     assert parse_periodo(chave, ordem) == pd.Timestamp(esperado)
 
 
-def test_parse_periodo_invalido():
+def test_parse_periodo_invalido() -> None:
     """Devolve NaT quando não encontra nenhuma data."""
     assert pd.isna(parse_periodo("sem data aqui"))
 
 
-def test_parse_periodo_prefere_ordem_ao_rotulo():
+def test_parse_periodo_prefere_ordem_ao_rotulo() -> None:
     """A categ_ord tem prioridade: mesmo com rótulo enganador, vence a ordem."""
     assert parse_periodo("Dezembro de 1999", "20200101") == pd.Timestamp("2020-01-01")
 
 
-def test_to_number_notacao_europeia():
+def test_to_number_notacao_europeia() -> None:
     """Aceita vírgula decimal e ponto de milhar; o resto fica NaN."""
     s = pd.Series(["90,71", "1.234,5", "100.00", "x", None])
     out = to_number(s)
     assert out[0] == pytest.approx(90.71)
     assert out[1] == pytest.approx(1234.5)  # ponto de milhar removido
     assert out[2] == pytest.approx(100.0)  # ponto decimal preservado
-    assert pd.isna(out[3]) and pd.isna(out[4])
+    assert pd.isna(out[3])
+    assert pd.isna(out[4])
 
 
-def test_blocos():
+def test_blocos() -> None:
     """Divide em blocos consecutivos, com o último possivelmente mais curto."""
     assert list(_blocos([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]]
     assert list(_blocos([], 3)) == []
 
 
-def test_como_lista():
+def test_como_lista() -> None:
     """Normaliza None, um dict solto ou uma lista para lista."""
     assert _como_lista(None) == []
     assert _como_lista({"a": 1}) == [{"a": 1}]  # dict solto -> lista de um
     assert _como_lista([1, 2]) == [1, 2]
 
 
-def test_juntar():
+def test_juntar() -> None:
     """Junta códigos separados por vírgula, como a API espera."""
     assert _juntar("17") == "17"
     assert _juntar(["17", "20"]) == "17,20"
@@ -270,7 +280,7 @@ def test_juntar():
 # --------------------------------------------------------------------------- #
 
 
-def test_categoria_data():
+def test_categoria_data() -> None:
     """Uma categoria temporal converte-se na data do período."""
     c = Categoria(
         dim_num=1, codigo="S3A200501", descricao="Janeiro de 2005", ordem="20050101"
@@ -278,7 +288,7 @@ def test_categoria_data():
     assert c.data == pd.Timestamp("2005-01-01")
 
 
-def test_dimensao_helpers():
+def test_dimensao_helpers() -> None:
     """Os mapas por código e por descrição devolvem a categoria certa."""
     cats = [Categoria(3, "17", "Pasta"), Categoria(3, "20", "Químicos")]
     d = Dimensao(num=3, descricao="CAE", categorias=cats)
@@ -287,7 +297,7 @@ def test_dimensao_helpers():
     assert d.por_descricao()["Pasta"].codigo == "17"
 
 
-def test_metadados_dimensao_e_dim_tempo():
+def test_metadados_dimensao_e_dim_tempo() -> None:
     """Encontra dimensões pelo número e a temporal pela convenção (1)."""
     md = Metadados(
         varcd="X",
@@ -301,8 +311,8 @@ def test_metadados_dimensao_e_dim_tempo():
         atualizado=None,
         dimensoes=[Dimensao(1, "tempo", []), Dimensao(3, "cae", [])],
     )
-    assert md.dim_tempo.descricao == "tempo"
-    assert md.dimensao(3).descricao == "cae"
+    assert _dim(md, 1).descricao == "tempo"
+    assert _dim(md, 3).descricao == "cae"
     assert md.dimensao(99) is None
 
 
@@ -311,7 +321,7 @@ def test_metadados_dimensao_e_dim_tempo():
 # --------------------------------------------------------------------------- #
 
 
-def test_metadados_parsing(cliente):
+def test_metadados_parsing(cliente: INEClient) -> None:
     """Lê atributos e dimensões; o tempo vem ordenado cronologicamente."""
     _ligar(cliente, FakeAPI())
     md = cliente.metadados("0011889")
@@ -320,14 +330,16 @@ def test_metadados_parsing(cliente):
     assert md.unidade == "Índice"
     nums = [d.num for d in md.dimensoes]
     assert nums == [1, 2, 3]
-    assert md.dimensao(3).descricao.startswith("Atividade")
+    assert _dim(md, 3).descricao.startswith("Atividade")
     # A dimensão temporal vem ordenada cronologicamente (apesar da ordem baralhada).
-    assert [c.codigo for c in md.dim_tempo.categorias] == COD_ORDENADO
-    assert md.dim_tempo.categorias[0].data == pd.Timestamp("2005-01-01")
-    assert md.dimensao(3).codigos == ["17", "20"]
+    assert [c.codigo for c in _dim(md, 1).categorias] == COD_ORDENADO
+    assert _dim(md, 1).categorias[0].data == pd.Timestamp("2005-01-01")
+    assert _dim(md, 3).codigos == ["17", "20"]
 
 
-def test_metadados_aceita_blocos_soltos(cliente, monkeypatch):
+def test_metadados_aceita_blocos_soltos(
+    cliente: INEClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A API por vezes devolve Descricao_Dim/Categoria_Dim como dict e não lista."""
     node = json.loads(_meta_json())[0]
     node["Dimensoes"]["Descricao_Dim"] = node["Dimensoes"]["Descricao_Dim"][
@@ -336,14 +348,15 @@ def test_metadados_aceita_blocos_soltos(cliente, monkeypatch):
     node["Dimensoes"]["Categoria_Dim"] = node["Dimensoes"]["Categoria_Dim"][
         0
     ]  # dict solto
-    cliente._get = lambda url, params: json.dumps([node], ensure_ascii=False)
+    resposta = json.dumps([node], ensure_ascii=False)
+    monkeypatch.setattr(cliente, "_get", lambda url, params: resposta)
     md = cliente.metadados("0011889")
     # Só a dim 1 tem descrição agora, mas as categorias continuam a ser lidas.
     assert md.dim_tempo is not None
     assert len(md.dim_tempo.categorias) == 3
 
 
-def test_periodos_e_titulo(cliente):
+def test_periodos_e_titulo(cliente: INEClient) -> None:
     """Os atalhos periodos() e titulo() assentam na metainformação."""
     _ligar(cliente, FakeAPI())
     per = cliente.periodos("0011889")
@@ -356,7 +369,7 @@ def test_periodos_e_titulo(cliente):
 # --------------------------------------------------------------------------- #
 
 
-def test_obter_multi_mode(cliente):
+def test_obter_multi_mode(cliente: INEClient) -> None:
     """Com vários períodos por pedido, a série vem num só pedido."""
     fake = FakeAPI(modo_lento=False)
     _ligar(cliente, fake)
@@ -383,7 +396,7 @@ def test_obter_multi_mode(cliente):
     assert df["valor"].notna().all()
 
 
-def test_obter_modo_lento(cliente):
+def test_obter_modo_lento(cliente: INEClient) -> None:
     """Se a API só der um período por pedido, obtém-se a série toda na mesma."""
     fake = FakeAPI(modo_lento=True)
     _ligar(cliente, fake)
@@ -394,7 +407,7 @@ def test_obter_modo_lento(cliente):
     assert len(fake.chamadas) == 3
 
 
-def test_obter_filtra_dimensao(cliente):
+def test_obter_filtra_dimensao(cliente: INEClient) -> None:
     """O filtro de uma dimensão não temporal é enviado ao servidor."""
     fake = FakeAPI()
     _ligar(cliente, fake)
@@ -403,7 +416,7 @@ def test_obter_filtra_dimensao(cliente):
     assert all(c.get("Dim3") == "17" for c in fake.chamadas)
 
 
-def test_obter_fixa_periodos_com_dim1(cliente):
+def test_obter_fixa_periodos_com_dim1(cliente: INEClient) -> None:
     """Com dims[1], obtém exatamente os períodos pedidos."""
     fake = FakeAPI()
     _ligar(cliente, fake)
@@ -411,7 +424,7 @@ def test_obter_fixa_periodos_com_dim1(cliente):
     assert df["periodo_cod"].unique().tolist() == ["S3A200501"]
 
 
-def test_obter_recorta_janela(cliente):
+def test_obter_recorta_janela(cliente: INEClient) -> None:
     """Os argumentos inicio e fim recortam a janela de períodos."""
     fake = FakeAPI()
     _ligar(cliente, fake)
@@ -423,7 +436,7 @@ def test_obter_recorta_janela(cliente):
     assert df2["periodo_cod"].unique().tolist() == ["S3A200501"]
 
 
-def test_obter_confidencial(cliente):
+def test_obter_confidencial(cliente: INEClient) -> None:
     """Células confidenciais ficam NaN, com o motivo em sinal_conv_desc."""
     fake = FakeAPI(confidencial=True)
     _ligar(cliente, fake)
@@ -436,7 +449,7 @@ def test_obter_confidencial(cliente):
     assert df[df.dim_3 == "20"]["valor"].notna().all()
 
 
-def test_tidy_sem_dados_devolve_vazio(cliente):
+def test_tidy_sem_dados_devolve_vazio(cliente: INEClient) -> None:
     """Um nó sem 'Dados' dá um DataFrame vazio."""
     _ligar(cliente, FakeAPI())
     meta = cliente.metadados("0011889")
@@ -444,29 +457,27 @@ def test_tidy_sem_dados_devolve_vazio(cliente):
     assert cliente._tidy({}, meta).empty
 
 
-def test_node_desembrulha_lista():
+def test_node_desembrulha_lista() -> None:
     """Desembrulha uma lista de um objeto; rejeita respostas sem objeto."""
     assert INEClient._node('{"a": 1}') == {"a": 1}
     assert INEClient._node('[{"a": 1}]') == {"a": 1}
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="sem objeto"):
         INEClient._node("[]")
 
 
 # --------------------------------------------------------------------------- #
-# Teste opcional contra a API real (saltado por omissão)
+# Teste opcional contra a API real (desmarcado por omissão; -m live)
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.skipif(
-    os.environ.get("INE_LIVE_TESTS") != "1",
-    reason="define INE_LIVE_TESTS=1 para correr contra a API real do INE",
-)
-def test_live_producao_industrial():
+@pytest.mark.live
+def test_live_producao_industrial() -> None:
     """Obtém um ano da produção industrial do setor 17 na API real."""
     cliente = INEClient()
     md = cliente.metadados("0011889")
     assert md.periodicidade == "Mensal"
-    assert md.dim_tempo and len(md.dim_tempo.categorias) > 200
+    assert md.dim_tempo is not None
+    assert len(md.dim_tempo.categorias) > 200
     df = cliente.obter(
         "0011889", dims={3: ["17"]}, inicio="2019-01-01", fim="2019-12-31"
     )

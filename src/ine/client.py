@@ -26,8 +26,9 @@ Particularidades da API que este cliente esconde:
 Exemplo::
 
     from ine import INEClient
+
     ine = INEClient()
-    md = ine.metadados("0011889")           # produção industrial
+    md = ine.metadados("0011889")  # produção industrial
     print(md.nome, md.periodicidade)
     df = ine.obter("0011889", dims={3: ["17", "20"]}, inicio="2015-01-01")
 
@@ -241,11 +242,19 @@ class Dimensao:
         return [c.codigo for c in self.categorias]
 
     def por_codigo(self) -> dict[str, Categoria]:
-        """Mapa código -> categoria."""
+        """Mapa código -> categoria.
+
+        Returns:
+            dict[str, Categoria]: Cada categoria indexada pelo seu código.
+        """
         return {c.codigo: c for c in self.categorias}
 
     def por_descricao(self) -> dict[str, Categoria]:
-        """Mapa descrição -> categoria (útil para ligar o rótulo de ``Dados``)."""
+        """Mapa descrição -> categoria (útil para ligar o rótulo de ``Dados``).
+
+        Returns:
+            dict[str, Categoria]: Cada categoria indexada pela sua descrição.
+        """
         return {c.descricao: c for c in self.categorias}
 
 
@@ -265,7 +274,14 @@ class Metadados:
     dimensoes: list[Dimensao]
 
     def dimensao(self, num: int) -> Dimensao | None:
-        """Devolve a dimensão com o número dado, ou None."""
+        """Devolve a dimensão com o número dado.
+
+        Args:
+            num: Número da dimensão (1 é sempre o tempo).
+
+        Returns:
+            Dimensao | None: A dimensão, ou None se não existir.
+        """
         for d in self.dimensoes:
             if d.num == num:
                 return d
@@ -326,7 +342,15 @@ class INEClient:
 
     @staticmethod
     def _make_session(tentativas: int, backoff: float) -> requests.Session:
-        """Cria uma sessão HTTP com retentativas e backoff exponencial."""
+        """Cria uma sessão HTTP com retentativas e backoff exponencial.
+
+        Args:
+            tentativas: Número de retentativas em erros transitórios.
+            backoff: Fator de espera exponencial entre retentativas.
+
+        Returns:
+            requests.Session: Sessão com o adaptador de retentativas montado.
+        """
         # Retenta em erros transitórios (429 e 5xx) com espera exponencial.
         retry = Retry(
             total=tentativas,
@@ -339,6 +363,8 @@ class INEClient:
         return session
 
     def _get(self, url: str, params: dict[str, Any]) -> str:
+        # O erro HTTP vem de `raise_for_status`, não de um `raise` explícito.
+        # ruff: ignore[docstring-extraneous-exception]
         """Faz um GET e devolve o texto da resposta, forçando UTF-8.
 
         Args:
@@ -360,6 +386,8 @@ class INEClient:
     # -- Metainformação --------------------------------------------------- #
 
     def metadados(self, varcd: str, lang: str | None = None) -> Metadados:
+        # O ValueError vem de `_node`, não de um `raise` explícito aqui.
+        # ruff: ignore[docstring-extraneous-exception]
         """Lê e estrutura a metainformação de um indicador.
 
         Args:
@@ -450,7 +478,14 @@ class INEClient:
         return list(dim.categorias) if dim else []
 
     def titulo(self, varcd: str) -> str:
-        """Devolve o nome do indicador (atalho sobre ``metadados``)."""
+        """Devolve o nome do indicador (atalho sobre ``metadados``).
+
+        Args:
+            varcd: Código do indicador.
+
+        Returns:
+            str: O nome do indicador.
+        """
         return self.metadados(varcd).nome
 
     # -- Dados ------------------------------------------------------------ #
@@ -639,7 +674,7 @@ class INEClient:
             bloco.insert(
                 1,
                 "periodo",
-                parse_periodo(rotulo, cat.ordem if cat else None),  # type: ignore[arg-type]
+                parse_periodo(rotulo, cat.ordem if cat else None),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             )
             bloco.insert(2, "periodo_label", rotulo)
             frames.append(bloco)
@@ -690,7 +725,17 @@ class INEClient:
 
     @staticmethod
     def _node(txt: str) -> dict[str, Any]:
-        """Descodifica a resposta JSON e devolve o nó (desembrulha lista de 1)."""
+        """Descodifica a resposta JSON e devolve o nó (desembrulha lista de 1).
+
+        Args:
+            txt: Corpo da resposta da API.
+
+        Returns:
+            dict[str, Any]: O objeto JSON da resposta.
+
+        Raises:
+            ValueError: Se a resposta não contiver um objeto JSON.
+        """
         raw = json.loads(txt)
         node = raw[0] if isinstance(raw, list) and raw else raw
         if not isinstance(node, dict):
@@ -706,14 +751,28 @@ class INEClient:
 
 
 def _como_lista(x: object) -> list[Any]:
-    """Normaliza para lista: o INE ora devolve um dict solto, ora uma lista."""
+    """Normaliza para lista: o INE ora devolve um dict solto, ora uma lista.
+
+    Args:
+        x: Valor solto, lista ou None.
+
+    Returns:
+        list[Any]: ``x`` se já for lista; ``[x]``; ou vazia se ``x`` for None.
+    """
     if x is None:
         return []
     return x if isinstance(x, list) else [x]
 
 
-def _juntar(cods: str | Iterable[str]) -> str:
-    """Junta um código ou vários (separados por vírgula), como a API espera."""
+def _juntar(cods: str | Iterable[object]) -> str:
+    """Junta um código ou vários (separados por vírgula), como a API espera.
+
+    Args:
+        cods: Um código, ou um iterável de códigos.
+
+    Returns:
+        str: Os códigos separados por vírgula.
+    """
     if isinstance(cods, str):
         return cods
     return ",".join(str(c) for c in cods)

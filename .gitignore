@@ -1,17 +1,31 @@
 # Python
 __pycache__/
 *.py[cod]
-.venv/
-build/
-dist/
 *.egg-info/
+.venv/
+venv/
+.env
 
-# Tooling caches
-.ruff_cache/
-.mypy_cache/
+# Build artifacts
+dist/
+build/
+
+# Tooling caches / reports
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+
+# Default outputs folder for CLI extracts
+outputs/
 
 # Data / scratch output
 *.csv
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

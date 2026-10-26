@@ -4,11 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
-  lint:
-    # Ruff + mypy run once on the configured target (python_version = "3.10").
+  quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -18,28 +17,43 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.10
+      - name: Set up Python
         run: uv python install 3.10
 
       - name: Install dependencies
         run: uv sync --frozen --python 3.10
 
       - name: Ruff lint
-        run: uv run ruff check .
+        run: uv run ruff check --output-format=github .
 
-      - name: Ruff format
-        run: uv run ruff format --check src tests examples
+      - name: Ruff format check
+        run: uv run ruff format --check .
 
-      - name: Mypy
+      - name: Codespell
+        run: uv run codespell src tests README.md CHANGELOG.md
+
+      - name: Deptry
+        run: uv run deptry src
+
+      - name: Docstring coverage (interrogate)
+        run: uv run interrogate -c pyproject.toml src tests
+
+      - name: Type check (mypy)
         run: uv run mypy
 
+      - name: Type check (ty)
+        run: uv run ty check
+
+      - name: Tests
+        run: uv run pytest
+
   test:
+    # The other supported interpreters: tests only.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
-
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
 
