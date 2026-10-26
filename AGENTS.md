@@ -5,8 +5,9 @@ may find it useful too.
 
 ## What this is
 
-`ine` (repository `fetch_ine_pt`) is a small, typed Python client for the
-Statistics Portugal (INE, Instituto Nacional de Estatística) JSON indicator API.
+`ine-pt-api` (import name `ine`, repository `ine-pt-api`) is a small, typed
+Python client for the Statistics Portugal (INE, Instituto Nacional de
+Estatística) JSON indicator API.
 It reads an indicator's metadata (`pindicaMeta.jsp`) into typed dataclasses,
 downloads its full time series from `pindica.jsp` in batches of periods (falling
 back to period-by-period requests when the API answers one period at a time),
@@ -114,5 +115,5 @@ Portuguese words that codespell mistakes for English typos go in
 - A published GitHub release triggers `.github/workflows/publish.yml` (uv build
   and `uv publish` via PyPI Trusted Publishing, no token), which re-checks that
   the tag, `pyproject` and `CITATION` versions agree. The package is not on PyPI
-  yet, and the name `ine` may not be available there: settle the PyPI name and
-  the Trusted Publisher before the first published release.
+  yet, and the name `ine-pt-api` may not be available there: settle the PyPI
+  name and the Trusted Publisher before the first published release.

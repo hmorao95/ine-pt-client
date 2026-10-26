@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The repository was renamed from `fetch_ine_pt` to `ine-pt-api`, and the
+  distribution from `ine` to `ine-pt-api`. The import name (`import ine`) and
+  the `ine` CLI command are unchanged, and GitHub redirects the old URLs. The
+  `v0.1.0` tag is unaffected, but a dependency on a newer version must now be
+  written as `ine-pt-api @ git+https://github.com/hmorao95/ine-pt-api.git`.
 - **CLI (breaking for the argument syntax only):** the `ine` command is now a
   python-fire interface (`ine.cli`) with subcommands `metadados`, `periodos`,
   `titulo`, `obter` (prints the table, or writes `.csv`/`.json` with `--out`;
@@ -65,5 +70,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/fetch_ine_pt/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/hmorao95/fetch_ine_pt/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/ine-pt-api/releases/tag/v0.1.0

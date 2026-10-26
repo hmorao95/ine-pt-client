@@ -1,5 +1,5 @@
 [project]
-name = "ine"
+name = "ine-pt-api"
 version = "0.1.0"
 description = "A typed Python client for the Statistics Portugal (INE) JSON indicator API."
 readme = "README.md"
@@ -21,8 +21,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hmorao95/fetch_ine_pt"
-Repository = "https://github.com/hmorao95/fetch_ine_pt"
+Homepage = "https://github.com/hmorao95/ine-pt-api"
+Repository = "https://github.com/hmorao95/ine-pt-api"
 "Data source" = "https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_api"
 
 [project.scripts]

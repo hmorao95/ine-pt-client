@@ -1,6 +1,6 @@
-# ine
+# ine-pt-api
 
-[![CI](https://github.com/hmorao95/fetch_ine_pt/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/fetch_ine_pt/actions/workflows/ci.yml)
+[![CI](https://github.com/hmorao95/ine-pt-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-pt-api/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -45,19 +45,19 @@ You need [git](https://git-scm.com/downloads) and
 [uv](https://docs.astral.sh/uv/) installed.
 
 ```bash
-git clone https://github.com/hmorao95/fetch_ine_pt.git
-cd fetch_ine_pt
+git clone https://github.com/hmorao95/ine-pt-api.git
+cd ine-pt-api
 uv sync
 ```
 
 To use it from another uv project instead:
 
 ```bash
-uv add "ine @ git+https://github.com/hmorao95/fetch_ine_pt.git"
+uv add "ine-pt-api @ git+https://github.com/hmorao95/ine-pt-api.git"
 ```
 
-The distribution and the import name are both `ine`. Requires Python 3.10 or
-newer. No API key or other secret is needed.
+The distribution is `ine-pt-api`; the import name is `ine`. Requires Python
+3.10 or newer. No API key or other secret is needed.
 
 ## Usage
 
@@ -151,7 +151,7 @@ by CAE division.
 
 If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *ine* (version 0.1.0). https://github.com/hmorao95/fetch_ine_pt
+> Morão, H. (2026). *ine-pt-api* (version 0.1.0). https://github.com/hmorao95/ine-pt-api
 
 ## License
 
