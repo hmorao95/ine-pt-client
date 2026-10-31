@@ -44,7 +44,8 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeVar
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 
 import pandas as pd
 import requests
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
     from datetime import date
 
+    import polars as pl
     from pandas.api.typing import NaTType
 
 # Logger do pacote. Como biblioteca, só emite registos; o NullHandler mantém-nos
@@ -536,6 +538,37 @@ class INEClient:
         params = {"op": 2, "varcd": varcd, "lang": lang or self.lang, **filtros}
         return self._node(self._get(BASE_URL, params))
 
+    # Os overloads só afinam o tipo devolvido conforme ``as_polars``.
+    @overload
+    def obter(
+        self,
+        varcd: str,
+        *,
+        dims: Mapping[int, str | Sequence[str]] | None = ...,
+        inicio: str | date | None = ...,
+        fim: str | date | None = ...,
+        metadados: Metadados | None = ...,
+        lang: str | None = ...,
+        tam_bloco: int | None = ...,
+        tidy: bool = ...,
+        as_polars: Literal[False] = ...,
+    ) -> pd.DataFrame: ...
+
+    @overload
+    def obter(
+        self,
+        varcd: str,
+        *,
+        dims: Mapping[int, str | Sequence[str]] | None = ...,
+        inicio: str | date | None = ...,
+        fim: str | date | None = ...,
+        metadados: Metadados | None = ...,
+        lang: str | None = ...,
+        tam_bloco: int | None = ...,
+        tidy: bool = ...,
+        as_polars: Literal[True],
+    ) -> pl.DataFrame: ...
+
     # Todos os argumentos depois de varcd são keyword-only e opcionais.
     # ruff: ignore[too-many-arguments]
     def obter(
@@ -548,12 +581,23 @@ class INEClient:
         metadados: Metadados | None = None,
         lang: str | None = None,
         tam_bloco: int | None = None,
-    ) -> pd.DataFrame:
+        tidy: bool = False,
+        as_polars: bool = False,
+    ) -> pd.DataFrame | pl.DataFrame:
         """Obtém a série de um indicador como DataFrame tidy.
 
         Enumera os períodos da metainformação (a menos que ``dims[1]`` os fixe),
         recorta a janela ``[inicio, fim]`` e pede os dados em blocos. Mantém
         constantes os filtros das outras dimensões.
+
+        Com ``tidy=True`` devolve o formato comum a todos os wrappers do autor
+        (colunas em inglês, para se poderem juntar): ``date`` (início do
+        período, ``datetime64[ns]`` sem fuso), as dimensões ``indicator``
+        (o ``varcd``), ``geo`` (o ``geocod``, se existir) e ``dim_N`` (os
+        códigos das restantes dimensões, em texto), ``value`` (``float64``) e
+        ``unit`` (a unidade de medida da metainformação, ``<NA>`` se não houver).
+        Os rótulos e os sinais de convenção ficam de fora; as linhas vêm
+        ordenadas pelas dimensões e depois pela data.
 
         Args:
             varcd: Código do indicador.
@@ -565,13 +609,49 @@ class INEClient:
             metadados: Metainformação já lida; opcional (evita novo pedido).
             lang: Idioma; se None, usa o do cliente.
             tam_bloco: Períodos por pedido; se None, usa o do cliente.
+            tidy: Se True, devolve o formato comum ``date``, dimensões,
+                ``value``, ``unit`` (ver acima). Por omissão, o formato de sempre.
+            as_polars: Se True, devolve um ``polars.DataFrame`` (requer o extra
+                ``polars``); combina com ``tidy``.
 
         Returns:
-            pd.DataFrame: Uma linha por período e combinação de dimensões, com
-                colunas ``varcd``, ``indicador``, ``periodo_cod``, ``periodo``
-                (Timestamp), ``periodo_label``, os campos de dimensão originais
-                (``geocod``/``geodsg``, ``dim_N``/``dim_N_t``), ``sinal_conv`` (se
-                existir) e ``valor`` (numérico). Vazio se não houver dados.
+            pd.DataFrame | pl.DataFrame: Uma linha por período e combinação de
+                dimensões, com colunas ``varcd``, ``indicador``, ``periodo_cod``,
+                ``periodo`` (Timestamp), ``periodo_label``, os campos de dimensão
+                originais (``geocod``/``geodsg``, ``dim_N``/``dim_N_t``),
+                ``sinal_conv`` (se existir) e ``valor`` (numérico); ou o formato
+                tidy acima. Vazio se não houver dados.
+        """
+        df = self._obter_pandas(
+            varcd,
+            dims=dims,
+            inicio=inicio,
+            fim=fim,
+            metadados=metadados,
+            lang=lang,
+            tam_bloco=tam_bloco,
+            tidy=tidy,
+        )
+        return _para_polars(df) if as_polars else df
+
+    # Os mesmos argumentos de ``obter``, sem ``as_polars``.
+    # ruff: ignore[too-many-arguments]
+    def _obter_pandas(
+        self,
+        varcd: str,
+        *,
+        dims: Mapping[int, str | Sequence[str]] | None = None,
+        inicio: str | date | None = None,
+        fim: str | date | None = None,
+        metadados: Metadados | None = None,
+        lang: str | None = None,
+        tam_bloco: int | None = None,
+        tidy: bool = False,
+    ) -> pd.DataFrame:
+        """Implementa :meth:`obter` em pandas (ver os argumentos lá).
+
+        Returns:
+            pd.DataFrame: A série, no formato de sempre ou no tidy.
         """
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
@@ -601,7 +681,7 @@ class INEClient:
 
         if not periodos:
             logger.warning("varcd=%s: sem períodos para obter.", varcd)
-            return pd.DataFrame()
+            return _formato_tidy(pd.DataFrame(), md.unidade) if tidy else pd.DataFrame()
 
         frames: list[pd.DataFrame] = []
         pedidos = 0
@@ -634,7 +714,7 @@ class INEClient:
             len(periodos),
             pedidos,
         )
-        return df
+        return _formato_tidy(df, md.unidade) if tidy else df
 
     def _pedir_blocos(
         self,
@@ -687,6 +767,123 @@ class INEClient:
             for cod in bloco:
                 yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
                 self._pausar(self.pausa_lento)
+
+    # -- Ficheiros e atualização incremental ------------------------------ #
+
+    def to_parquet(self, path: str | Path, varcd: str, **kwargs: Any) -> Path:
+        """Obtém a série de um indicador e escreve-a num ficheiro Parquet.
+
+        Args:
+            path: Ficheiro ``.parquet`` de destino.
+            varcd: Código do indicador.
+            **kwargs: Passados tal e qual a :meth:`obter` (``dims``, ``inicio``,
+                ``fim``, ``tidy``, ...).
+
+        Returns:
+            Path: O caminho escrito.
+        """
+        df = self._obter_pandas(varcd, **kwargs)
+        destino = Path(path)
+        df.to_parquet(destino, index=False)
+        logger.info("Escritas %d linhas em %s", len(df), destino)
+        return destino
+
+    def new_observations(
+        self,
+        existing: pd.DataFrame | str | Path,
+        varcd: str,
+        *,
+        include_revisions: bool = True,
+        **kwargs: Any,
+    ) -> pd.DataFrame:
+        """Obtém só as observações que faltam a uma extração já feita.
+
+        Dado o que já foi obtido (um DataFrame ou o caminho de um CSV escrito
+        por :meth:`obter`/:meth:`update_csv`), obtém a série atual e devolve só as
+        linhas que faltam: períodos novos e combinações de dimensões nunca
+        obtidas. Com ``include_revisions`` (por omissão) devolve também as
+        linhas cujo valor (ou sinal de convenção) o INE entretanto reviu. É a
+        peça sem ficheiro por detrás de :meth:`update_csv`.
+
+        Args:
+            existing: A extração anterior (DataFrame) ou o caminho de um CSV.
+            varcd: Código do indicador.
+            include_revisions: Se True, inclui também os valores revistos.
+            **kwargs: Passados a :meth:`obter` (``dims``, ``inicio``, ``fim``,
+                ``tidy``, ...). Use o mesmo formato (``tidy`` ou não) da
+                extração anterior.
+
+        Returns:
+            pd.DataFrame: Só as linhas novas (e, se pedido, revistas); vazio se
+                a extração já estiver atualizada.
+        """
+        fresco = self._obter_pandas(varcd, **kwargs)
+        chave = _colunas_chave(fresco)
+        anterior = _ler_existente(existing, fresco, chave)
+        novas = _selecionar_novas(
+            fresco, anterior, chave, include_revisions=include_revisions
+        )
+        logger.info(
+            "varcd=%s: %d linhas novas/revistas face à extração anterior",
+            varcd,
+            len(novas),
+        )
+        return novas
+
+    def update_csv(self, path: str | Path, varcd: str, **kwargs: Any) -> pd.DataFrame:
+        """Atualiza um CSV de forma incremental, com as linhas novas e revistas.
+
+        Na primeira vez (o ficheiro ainda não existe) escreve a série toda. Nas
+        seguintes lê o que já está guardado, obtém a série atual e faz *upsert*
+        na chave da linha (todas as colunas que não são valor, unidade, sinal de
+        convenção, rótulo ou data derivada; no formato tidy, as dimensões e
+        ``date``): acrescenta as observações novas, substitui os valores revistos
+        e mantém o histórico que já não vem no pedido. Se nada mudou, o ficheiro
+        fica intocado.
+
+        Args:
+            path: CSV a criar ou atualizar.
+            varcd: Código do indicador.
+            **kwargs: Passados a :meth:`obter` (``dims``, ``inicio``, ``fim``,
+                ``tidy``, ...). Use sempre o mesmo formato no mesmo ficheiro.
+
+        Returns:
+            pd.DataFrame: As linhas acrescentadas ou revistas; vazio se o
+                ficheiro já estava atualizado.
+        """
+        destino = Path(path)
+        fresco = self._obter_pandas(varcd, **kwargs)
+
+        # Primeira vez: nada em disco, escreve-se a extração inteira.
+        if not destino.exists():
+            fresco.to_csv(destino, index=False)
+            logger.info("Criado %s com %d linhas", destino, len(fresco))
+            return fresco
+
+        chave = _colunas_chave(fresco)
+        anterior = _ler_existente(destino, fresco, chave)
+        mudadas = _selecionar_novas(fresco, anterior, chave)
+        if mudadas.empty:
+            logger.info("%s já está atualizado", destino)
+            return mudadas
+
+        # Upsert: junta o antigo e o fresco e, nas chaves repetidas, fica a linha
+        # fresca (keep="last"), que traz os valores revistos.
+        fresco_txt = _chave_em_texto(fresco, chave)
+        junto = (
+            pd.concat([anterior, fresco_txt], ignore_index=True)
+            .drop_duplicates(subset=chave, keep="last")
+            .sort_values(_ordem_chave(chave))
+            .reset_index(drop=True)
+        )
+        junto.to_csv(destino, index=False)
+        logger.info(
+            "Upsert de %d linhas novas/revistas em %s (%d linhas no total)",
+            len(mudadas),
+            destino,
+            len(junto),
+        )
+        return mudadas
 
     # -- Conversão -------------------------------------------------------- #
 
@@ -821,3 +1018,240 @@ def _juntar(cods: str | Iterable[object]) -> str:
     if isinstance(cods, str):
         return cods
     return ",".join(str(c) for c in cods)
+
+
+# --------------------------------------------------------------------------- #
+# Formato tidy e polars
+# --------------------------------------------------------------------------- #
+
+# Colunas do formato tidy comum a todos os wrappers (em inglês, para se juntarem).
+_TIDY_DATA = "date"
+_TIDY_VALOR = "value"
+_TIDY_UNIDADE = "unit"
+_DIM_RE = re.compile(r"^dim_(\d+)$")
+
+
+def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
+    """Converte o DataFrame de :meth:`INEClient.obter` no formato tidy comum.
+
+    Fica com ``date``, as dimensões ``indicator`` (``varcd``), ``geo``
+    (``geocod``, se existir) e ``dim_N`` (códigos, em texto), ``value`` e
+    ``unit``, por esta ordem; descarta rótulos e sinais de convenção.
+
+    Args:
+        df: Resultado de ``obter`` no formato de sempre (pode vir vazio).
+        unidade: Unidade de medida da metainformação, ou None.
+
+    Returns:
+        pd.DataFrame: O formato tidy, ordenado pelas dimensões e pela data.
+    """
+    # (coluna de origem, nome tidy) de cada dimensão; indicator existe sempre.
+    origem: list[tuple[str, str]] = [("varcd", "indicator")]
+    if "geocod" in df.columns:
+        origem.append(("geocod", "geo"))
+    outras = [str(c) for c in df.columns if _DIM_RE.match(str(c))]
+    origem += [(c, c) for c in sorted(outras, key=lambda c: int(c.split("_")[1]))]
+
+    datas = df["periodo"] if "periodo" in df.columns else pd.Series([], dtype=object)
+    tidy = pd.DataFrame(
+        {_TIDY_DATA: pd.to_datetime(datas).astype("datetime64[ns]").to_numpy()}
+    )
+    for col, nome in origem:
+        valores = df[col] if col in df.columns else pd.Series([], dtype=object)
+        tidy[nome] = valores.astype(pd.StringDtype()).array
+    numeros = df["valor"] if "valor" in df.columns else pd.Series([], dtype=float)
+    tidy[_TIDY_VALOR] = (
+        pd.to_numeric(numeros, errors="coerce").astype("float64").to_numpy()
+    )
+    tidy[_TIDY_UNIDADE] = pd.Series(
+        [unidade or pd.NA] * len(tidy), index=tidy.index, dtype=pd.StringDtype()
+    )
+    dims = [nome for _, nome in origem]
+    return tidy.sort_values([*dims, _TIDY_DATA], kind="stable").reset_index(drop=True)
+
+
+def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
+    """Converte um DataFrame pandas em polars, importando o polars só agora.
+
+    Args:
+        df: O DataFrame a converter.
+
+    Returns:
+        pl.DataFrame: Os mesmos dados em polars.
+
+    Raises:
+        ImportError: Se o polars não estiver instalado.
+    """
+    try:
+        # Extra opcional: importado só quando pedido.
+        import polars as pl
+    except ImportError as exc:
+        msg = (
+            'polars is not installed; install it with pip install "ine-pt-api[polars]"'
+        )
+        raise ImportError(msg) from exc
+    return pl.from_pandas(df)
+
+
+# --------------------------------------------------------------------------- #
+# Atualização incremental
+# --------------------------------------------------------------------------- #
+
+# Colunas que são medidas (comparadas para detetar revisões), não chave.
+_COLUNAS_VALOR = ("valor", "sinal_conv", "sinal_conv_desc", _TIDY_VALOR, _TIDY_UNIDADE)
+# Colunas derivadas da chave (data e rótulos): nem chave, nem comparadas.
+_COLUNAS_DERIVADAS = frozenset({"periodo", "indicador", "periodo_label", "geodsg"})
+# Colunas temporais da chave: vão para o fim da ordenação.
+_COLUNAS_TEMPO = ("periodo_cod", _TIDY_DATA)
+
+
+def _colunas_chave(df: pd.DataFrame) -> list[str]:
+    """Devolve as colunas que identificam uma linha (a chave do upsert).
+
+    Tudo o que não é medida, rótulo (``*_t``, ``indicador``, ...) nem a data
+    derivada ``periodo``. No formato tidy, as dimensões e ``date``.
+
+    Args:
+        df: Um DataFrame de :meth:`INEClient.obter` (qualquer formato).
+
+    Returns:
+        list[str]: As colunas da chave presentes em ``df``.
+    """
+    return [
+        str(c)
+        for c in df.columns
+        if c not in _COLUNAS_VALOR
+        and c not in _COLUNAS_DERIVADAS
+        and not str(c).endswith("_t")
+    ]
+
+
+def _ordem_chave(chave: list[str]) -> list[str]:
+    """Ordena as colunas da chave com as temporais no fim (dimensões, depois data).
+
+    Args:
+        chave: As colunas da chave.
+
+    Returns:
+        list[str]: As mesmas colunas, com ``periodo_cod``/``date`` no fim.
+    """
+    tempo = [c for c in chave if c in _COLUNAS_TEMPO]
+    return [c for c in chave if c not in _COLUNAS_TEMPO] + tempo
+
+
+def _chave_em_texto(df: pd.DataFrame, chave: list[str]) -> pd.DataFrame:
+    """Copia ``df`` com as colunas da chave em texto (``date`` fica data).
+
+    Um CSV relido muda os tipos (``"01"`` passa a ``1``); comparar a chave em
+    texto dos dois lados evita falsas diferenças.
+
+    Args:
+        df: O DataFrame a normalizar.
+        chave: As colunas da chave.
+
+    Returns:
+        pd.DataFrame: Uma cópia com a chave normalizada.
+    """
+    out = df.copy()
+    for c in chave:
+        if c == _TIDY_DATA:
+            out[c] = pd.to_datetime(out[c]).astype("datetime64[ns]")
+        else:
+            out[c] = out[c].astype(str)
+    return out
+
+
+def _ler_existente(
+    existing: pd.DataFrame | str | Path, fresco: pd.DataFrame, chave: list[str]
+) -> pd.DataFrame:
+    """Normaliza a extração anterior (DataFrame ou CSV) para comparar com a fresca.
+
+    Lê a chave como texto (para não perder zeros à esquerda) e volta a dar às
+    colunas de datas, números e texto os tipos da extração fresca.
+
+    Args:
+        existing: A extração anterior ou o caminho de um CSV.
+        fresco: A extração fresca (dá os tipos e as colunas).
+        chave: As colunas da chave.
+
+    Returns:
+        pd.DataFrame: Uma cópia comparável; vazia (com as colunas de ``fresco``)
+            se o ficheiro não existir.
+    """
+    if isinstance(existing, (str, Path)):
+        caminho = Path(existing)
+        if not caminho.exists():
+            return fresco.iloc[0:0].copy()
+        df = pd.read_csv(caminho, dtype=dict.fromkeys(chave, str))
+    else:
+        df = existing.copy()
+    for c in fresco.columns:
+        if c not in df.columns or c in chave:
+            continue
+        if pd.api.types.is_datetime64_any_dtype(fresco[c]):
+            df[c] = pd.to_datetime(df[c]).astype("datetime64[ns]")
+        elif pd.api.types.is_numeric_dtype(fresco[c]):
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        elif isinstance(fresco[c].dtype, pd.StringDtype):
+            df[c] = df[c].astype(pd.StringDtype())
+    return _chave_em_texto(df, [c for c in chave if c in df.columns])
+
+
+def _iguais(a: pd.Series, b: pd.Series) -> pd.Series:
+    """Compara duas colunas elemento a elemento; dois vazios contam como iguais.
+
+    Args:
+        a: Valores frescos.
+        b: Valores guardados (alinhados com ``a``).
+
+    Returns:
+        pd.Series: True onde os valores coincidem (ou ambos faltam).
+    """
+    if pd.api.types.is_numeric_dtype(a) or pd.api.types.is_numeric_dtype(b):
+        a = pd.to_numeric(a, errors="coerce")
+        b = pd.to_numeric(b, errors="coerce")
+    else:
+        a = a.astype(pd.StringDtype())
+        b = b.astype(pd.StringDtype())
+    ambos_vazios = a.isna() & b.isna()
+    return (a == b).fillna(value=False).astype(bool) | ambos_vazios
+
+
+def _selecionar_novas(
+    fresco: pd.DataFrame,
+    anterior: pd.DataFrame,
+    chave: list[str],
+    *,
+    include_revisions: bool = True,
+) -> pd.DataFrame:
+    """Devolve as linhas de ``fresco`` novas (ou revistas) face a ``anterior``.
+
+    Uma linha é nova se a sua chave não estiver em ``anterior``; é revista se a
+    chave existir mas alguma medida (valor, sinal de convenção, unidade) for
+    diferente. Dois valores em falta (ex. um dado confidencial) contam como iguais.
+
+    Args:
+        fresco: A extração fresca.
+        anterior: A extração anterior, já normalizada por :func:`_ler_existente`.
+        chave: As colunas da chave.
+        include_revisions: Se True, inclui também as linhas revistas.
+
+    Returns:
+        pd.DataFrame: O subconjunto de ``fresco`` a acrescentar ou substituir.
+    """
+    if anterior.empty:
+        return fresco.reset_index(drop=True)
+    medidas = [
+        c for c in _COLUNAS_VALOR if c in fresco.columns and c in anterior.columns
+    ]
+    antes = anterior[[*chave, *medidas]].drop_duplicates(subset=chave, keep="last")
+    antes = antes.rename(columns={c: f"_antes_{c}" for c in medidas})
+    juntos = _chave_em_texto(fresco[[*chave, *medidas]], chave).merge(
+        antes, on=chave, how="left", indicator=True
+    )
+    escolhidas = juntos["_merge"] == "left_only"
+    if include_revisions:
+        existe = ~escolhidas
+        for c in medidas:
+            escolhidas |= existe & ~_iguais(juntos[c], juntos[f"_antes_{c}"])
+    return fresco[escolhidas.to_numpy()].reset_index(drop=True)

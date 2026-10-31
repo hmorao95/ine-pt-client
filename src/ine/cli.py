@@ -10,6 +10,9 @@ Exemplos::
     ine periodos 0011889
     ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
     ine obter 0011889 --inicio 2015-01-01 --out ipi.csv
+    ine obter 0011889 --tidy --out ipi.parquet
+    ine update-csv ipi.csv 0011889 --dims '{3: ["17"]}'
+    ine to-parquet ipi.parquet 0011889 --tidy
     ine inspecionar 0011889 --dados --inicio 2015-01-01 --lang EN
     ine obter 0011889 --log-level debug --log-file ine.log
     python -m ine --help
@@ -38,7 +41,19 @@ _MAX_CATEGORIAS = 8
 # Quantas linhas de dados mostrar em ``inspecionar --dados``.
 _AMOSTRA = 12
 # Subcomandos conhecidos (para reconhecer a forma antiga ``ine VARCD``).
-_COMANDOS = frozenset({"metadados", "periodos", "titulo", "obter", "inspecionar"})
+_COMANDOS = frozenset(
+    {
+        "metadados",
+        "periodos",
+        "titulo",
+        "obter",
+        "inspecionar",
+        "to_parquet",
+        "to-parquet",
+        "update_csv",
+        "update-csv",
+    }
+)
 
 # O mesmo logger do cliente (``ine``): a CLI liga-lhe os seus handlers.
 _log = logging.getLogger("ine")
@@ -301,16 +316,19 @@ class _Cli:
         inicio: str | None = None,
         fim: str | None = None,
         out: str | None = None,
+        tidy: bool = False,
     ) -> str:
-        """Obtém a série de um indicador; mostra-a ou escreve-a em CSV/JSON.
+        """Obtém a série de um indicador; mostra-a ou escreve-a em CSV/JSON/Parquet.
 
         Args:
             varcd (str): Código do indicador.
             dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
             inicio (str | None): Data mínima (ex. 2015-01-01).
             fim (str | None): Data máxima (ex. 2019-12-01).
-            out (str | None): Ficheiro de saída ``.csv`` ou ``.json``; se None,
-                devolve a tabela como texto.
+            out (str | None): Ficheiro de saída ``.csv``, ``.json`` ou
+                ``.parquet``; se None, devolve a tabela como texto.
+            tidy (bool): Se True, usa o formato tidy comum (``date``, dimensões,
+                ``value``, ``unit``).
 
         Returns:
             str: A tabela como texto, ou uma linha de estado se escreveu ficheiro.
@@ -320,10 +338,78 @@ class _Cli:
             dims=_normalizar_dims(dims),
             inicio=_texto_ou_none(inicio),
             fim=_texto_ou_none(fim),
+            tidy=bool(tidy),
         )
         if out is None:
             return df.to_string(index=False)
         return _escrever(df, self._resolve_out(str(out)))
+
+    def to_parquet(
+        self,
+        path: str,
+        varcd: str,
+        dims: dict[Any, Any] | None = None,
+        inicio: str | None = None,
+        fim: str | None = None,
+        tidy: bool = False,
+    ) -> str:
+        """Obtém a série de um indicador e escreve-a num ficheiro Parquet.
+
+        Args:
+            path (str): Ficheiro ``.parquet``; um nome sem pasta vai para ``outputs/``.
+            varcd (str): Código do indicador.
+            dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
+            inicio (str | None): Data mínima (ex. 2015-01-01).
+            fim (str | None): Data máxima (ex. 2019-12-01).
+            tidy (bool): Se True, usa o formato tidy comum.
+
+        Returns:
+            str: Linha de estado com o caminho escrito.
+        """
+        destino = self._ine.to_parquet(
+            self._resolve_out(str(path)),
+            str(varcd),
+            dims=_normalizar_dims(dims),
+            inicio=_texto_ou_none(inicio),
+            fim=_texto_ou_none(fim),
+            tidy=bool(tidy),
+        )
+        return f"Escrito {destino}"
+
+    def update_csv(
+        self,
+        path: str,
+        varcd: str,
+        dims: dict[Any, Any] | None = None,
+        inicio: str | None = None,
+        fim: str | None = None,
+        tidy: bool = False,
+    ) -> str:
+        """Atualiza um CSV de forma incremental (linhas novas e revistas).
+
+        Args:
+            path (str): CSV a criar ou atualizar; um nome sem pasta vai para
+                ``outputs/``.
+            varcd (str): Código do indicador.
+            dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
+            inicio (str | None): Data mínima (ex. 2015-01-01).
+            fim (str | None): Data máxima (ex. 2019-12-01).
+            tidy (bool): Se True, usa o formato tidy comum (use sempre o mesmo
+                formato no mesmo ficheiro).
+
+        Returns:
+            str: Linha de estado com o número de linhas novas ou revistas.
+        """
+        destino = self._resolve_out(str(path))
+        mudadas = self._ine.update_csv(
+            destino,
+            str(varcd),
+            dims=_normalizar_dims(dims),
+            inicio=_texto_ou_none(inicio),
+            fim=_texto_ou_none(fim),
+            tidy=bool(tidy),
+        )
+        return f"{len(mudadas)} linhas novas/revistas -> {destino}"
 
     def inspecionar(
         self,
@@ -360,25 +446,29 @@ class _Cli:
 
 
 def _escrever(df: pd.DataFrame, destino: Path) -> str:
-    """Escreve um DataFrame em CSV ou JSON, conforme a extensão.
+    """Escreve um DataFrame em CSV, JSON ou Parquet, conforme a extensão.
 
     Args:
         df (pd.DataFrame): Os dados a escrever.
-        destino (Path): Ficheiro de saída (``.csv`` ou ``.json``).
+        destino (Path): Ficheiro de saída (``.csv``, ``.json`` ou ``.parquet``).
 
     Returns:
         str: Linha de estado com o número de linhas e o caminho.
 
     Raises:
-        ValueError: Se a extensão não for ``.csv`` nem ``.json``.
+        ValueError: Se a extensão não for ``.csv``, ``.json`` nem ``.parquet``.
     """
     sufixo = destino.suffix.lower()
     if sufixo == ".csv":
         df.to_csv(destino, index=False)
     elif sufixo == ".json":
         df.to_json(destino, orient="records", date_format="iso", force_ascii=False)
+    elif sufixo == ".parquet":
+        df.to_parquet(destino, index=False)
     else:
-        msg = f"extensão não suportada: {destino.suffix!r} (use .csv ou .json)"
+        msg = (
+            f"extensão não suportada: {destino.suffix!r} (use .csv, .json ou .parquet)"
+        )
         raise ValueError(msg)
     # Em DEBUG: em INFO (o nível por omissão) repetiria a linha de estado abaixo.
     _log.debug("Escritas %d linhas em %s", len(df), destino)

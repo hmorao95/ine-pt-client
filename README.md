@@ -105,6 +105,64 @@ Lower-level helpers are also exported: `obter_bruto` (one raw request),
 `parse_periodo` (INE period code or label to a date) and `to_number` (text to
 number, accepting European notation such as `1.234,5`).
 
+### Tidy output
+
+Pass `tidy=True` to get the long shape shared by all of the author's API
+wrappers, so INE series can be stacked with other sources. The default output
+above is unchanged.
+
+```python
+df = cliente.obter("0011889", dims={3: ["17", "20"]}, tidy=True)
+```
+
+| Column | Content |
+|---|---|
+| `date` | Period start, `datetime64[ns]` (year → 1 Jan, quarter → first month, month → 1st) |
+| `indicator` | Indicator code (`varcd`) |
+| `geo` | Geography code (`geocod`), when the indicator has one |
+| `dim_N` | Code of every other dimension (string) |
+| `value` | `float64` (`NaN` for confidential cells) |
+| `unit` | Unit of measure from the metadata (`<NA>` when absent) |
+
+These column names are in English (unlike the default output) so they line up
+with the other wrappers. Labels and convention signs are dropped; rows are
+sorted by the dimension columns, then `date`.
+
+### Polars
+
+`as_polars=True` returns a `polars.DataFrame` (also with `tidy=True`). polars is
+an optional extra:
+
+```bash
+uv add "ine-pt-api[polars] @ git+https://github.com/hmorao95/ine-pt-api.git"
+```
+
+### Incremental updates
+
+`update_csv` keeps a CSV current: the first run writes the whole series; later
+runs fetch it again, upsert on the row key (indicator, period code and
+dimension codes; in tidy shape the dimensions and `date`), overwrite values INE
+has revised, append new periods and keep older history. It returns only the new
+or revised rows (empty, with the file untouched, when nothing changed).
+`new_observations` is the file-free version: it takes a DataFrame or a CSV path
+and returns what is missing from it.
+
+```python
+novas = cliente.update_csv("ipi.csv", "0011889", dims={3: ["17", "20"]})
+delta = cliente.new_observations(df_antigo, "0011889", include_revisions=True)
+```
+
+Use the same shape (`tidy` or not) for a given file.
+
+### Parquet
+
+```python
+cliente.to_parquet("ipi.parquet", "0011889", inicio="2015-01-01", tidy=True)
+```
+
+`pyarrow` is a runtime dependency. On the command line, `obter --out x.parquet`
+works as well.
+
 ## Command line
 
 The `ine` command is generated with [python-fire](https://github.com/google/python-fire);
@@ -117,6 +175,9 @@ uv run ine titulo 0011889                        # indicator name
 uv run ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
 uv run ine obter 0011889 --inicio 2015-01-01 --out ipi.csv   # or .json
 uv run ine inspecionar 0011889 --dados --inicio 2015-01-01   # metadata plus a data sample
+uv run ine obter 0011889 --tidy --out ipi.parquet             # tidy shape; .csv, .json or .parquet
+uv run ine update-csv ipi.csv 0011889 --dims '{3: ["17"]}'   # incremental update
+uv run ine to-parquet ipi.parquet 0011889 --tidy
 uv run ine metadados 0011889 --lang EN
 uv run ine --help
 ```

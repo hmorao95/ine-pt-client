@@ -19,6 +19,7 @@ dependencies = [
     "pandas>=2.2.2",
     "fire>=0.6",
     "colorlog>=6.8",
+    "pyarrow>=15.0",
 ]
 
 [project.urls]
@@ -28,6 +29,12 @@ Repository = "https://github.com/hmorao95/ine-pt-api"
 
 [project.scripts]
 ine = "ine.cli:main"
+
+[project.optional-dependencies]
+# as_polars=True output; pyarrow (for the conversion) is already a runtime dependency.
+polars = [
+    "polars>=1.0",
+]
 
 [dependency-groups]
 dev = [
@@ -41,6 +48,9 @@ dev = [
     "pytest>=8.1",
     "pytest-cov>=5.0",
     "pytest-sugar>=1.0",
+    # The tests exercise as_polars=True. rtcompat: the default polars runtime
+    # needs AVX2, which some dev machines lack.
+    "polars[rtcompat]>=1.0",
 ]
 typing = [
     "pandas-stubs>=2.2",
@@ -62,6 +72,9 @@ packages = ["src/ine"]
 # deptry
 # --------------------------------------------------------------------------- #
 [tool.deptry.per_rule_ignores]
+# pyarrow is the Parquet engine (and the polars bridge): pandas imports it, not
+# this package, so deptry sees it as unused.
+DEP002 = ["pyarrow"]
 
 # --------------------------------------------------------------------------- #
 # codespell
@@ -71,7 +84,7 @@ skip = "*.lock,.git,.venv,*.csv,*.xlsx"
 # Identifiers, docstrings and output follow INE's Portuguese naming. These are
 # correct Portuguese words (and the acronym INE) that codespell mistakes for
 # English typos.
-ignore-words-list = "anual,argumentos,classe,cliente,comando,comandos,confidencial,erro,erros,fixe,ine,nome,nomes,prefere,responde,ser,serie"
+ignore-words-list = "anual,argumentos,atual,autor,classe,cliente,comando,comandos,confidencial,datas,erro,erros,fixe,ignora,ine,nome,nomes,prefere,responde,ser,serie,sinal,vai"
 
 # --------------------------------------------------------------------------- #
 # interrogate (docstring coverage)

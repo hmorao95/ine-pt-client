@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `obter(..., tidy=True)`: opt-in long shape shared with the author's other
+  wrappers, with columns `date`, `indicator`, `geo`, `dim_N`, `value`, `unit`
+  (English names, so the outputs combine). The default output is unchanged.
+- `obter(..., as_polars=True)`: return a `polars.DataFrame`; polars is an
+  optional extra (`ine-pt-api[polars]`).
+- `update_csv` and `new_observations`: incremental updates that upsert new and
+  revised rows on the row key, in either shape.
+- `to_parquet`, plus `.parquet` support in `obter --out`; `pyarrow` is now a
+  runtime dependency.
+- CLI: `--tidy` on `obter`, and the `update-csv` and `to-parquet` subcommands.
+
 - Logging: the library logs to the `ine` logger (silent by default via a
   `NullHandler`). Each request, its HTTP status and elapsed time, each batch of
   periods and each pause are logged at DEBUG; one summary per series fetched at
