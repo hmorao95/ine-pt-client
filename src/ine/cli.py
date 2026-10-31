@@ -11,6 +11,7 @@ Exemplos::
     ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
     ine obter 0011889 --inicio 2015-01-01 --out ipi.csv
     ine inspecionar 0011889 --dados --inicio 2015-01-01 --lang EN
+    ine obter 0011889 --log-level debug --log-file ine.log
     python -m ine --help
 
 A forma antiga (sem subcomando), ``ine 0011889 [--dados] [--inicio ...]``,
@@ -38,6 +39,109 @@ _MAX_CATEGORIAS = 8
 _AMOSTRA = 12
 # Subcomandos conhecidos (para reconhecer a forma antiga ``ine VARCD``).
 _COMANDOS = frozenset({"metadados", "periodos", "titulo", "obter", "inspecionar"})
+
+# O mesmo logger do cliente (``ine``): a CLI liga-lhe os seus handlers.
+_log = logging.getLogger("ine")
+
+# Níveis aceites pela opção ``--log-level``.
+_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+# Marca os handlers que a CLI instala, para que reconfigurar os substitua em vez
+# de os acumular.
+_CLI_HANDLER_FLAG = "_ine_cli_handler"
+
+
+class _PlainFormatter(logging.Formatter):
+    """Formatador do ficheiro de registo que escreve sempre tracebacks sem cor.
+
+    O ``logging`` guarda em ``exc_text`` o traceback já formatado de um registo,
+    para o handler seguinte. O formatador colorido da consola (em Python 3.13+)
+    formata-o com códigos de cor ANSI, que passariam para o ficheiro; este
+    formatador não usa essa cópia e formata o traceback de novo.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Formata um registo, voltando a escrever o traceback em texto simples.
+
+        Args:
+            record (logging.LogRecord): O registo a formatar.
+
+        Returns:
+            str: A(s) linha(s) formatada(s).
+        """
+        cached, record.exc_text = record.exc_text, None
+        try:
+            return super().format(record)
+        finally:
+            record.exc_text = cached
+
+
+def _configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
+    """Liga ao logger do pacote o handler da consola (e, se pedido, o de ficheiro).
+
+    Só a linha de comandos chama esta função; a biblioteca nunca configura o
+    logging. A consola recebe registos coloridos em stderr, para que stdout fique
+    só com o resultado do comando. O ficheiro, se indicado, acumula todos os
+    registos até DEBUG, com data e hora, qualquer que seja o nível da consola.
+    Chamá-la de novo substitui os handlers que instalou antes.
+
+    Args:
+        level (str): Nível mínimo na consola: ``DEBUG``, ``INFO`` (por omissão,
+            como a CLI anterior), ``WARNING`` ou ``ERROR`` (sem distinguir
+            maiúsculas).
+        log_file (str | None): Ficheiro de registo a acrescentar, ou None para
+            registar só na consola.
+
+    Raises:
+        ValueError: Se ``level`` não for um dos níveis aceites.
+    """
+    # Importado só aqui, como o fire: só a CLI precisa de cores.
+    import colorlog
+
+    nome = str(level).upper()
+    if nome not in _LOG_LEVELS:
+        msg = (
+            f"log_level tem de ser um de {', '.join(_LOG_LEVELS)}; recebido {level!r}."
+        )
+        raise ValueError(msg)
+    nivel_consola = getattr(logging, nome)
+
+    # Retira os handlers que uma chamada anterior instalou; mantém os restantes.
+    for handler in list(_log.handlers):
+        if getattr(handler, _CLI_HANDLER_FLAG, False):
+            _log.removeHandler(handler)
+            handler.close()
+
+    consola = colorlog.StreamHandler(sys.stderr)
+    consola.setLevel(nivel_consola)
+    consola.setFormatter(
+        colorlog.ColoredFormatter(
+            "%(log_color)s%(asctime)s - %(levelname)s%(reset)s %(message)s",
+            datefmt="%H:%M:%S",
+            log_colors={
+                "DEBUG": "cyan",
+                "INFO": "green",
+                "WARNING": "yellow",
+                "ERROR": "red",
+                "CRITICAL": "red,bg_white",
+            },
+        )
+    )
+    handlers: list[logging.Handler] = [consola]
+
+    if log_file:
+        ficheiro = logging.FileHandler(log_file, mode="a", encoding="utf-8")
+        ficheiro.setLevel(logging.DEBUG)
+        ficheiro.setFormatter(
+            _PlainFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+        )
+        handlers.append(ficheiro)
+
+    for handler in handlers:
+        setattr(handler, _CLI_HANDLER_FLAG, True)
+        _log.addHandler(handler)
+    # O logger tem de deixar passar o nível mais detalhado que algum handler quer.
+    _log.setLevel(logging.DEBUG if log_file else nivel_consola)
 
 
 def _resumo(md: Metadados) -> str:
@@ -104,13 +208,32 @@ def _texto_ou_none(valor: object) -> str | None:
 class _Cli:
     """Fachada de linha de comandos sobre :class:`INEClient`, exposta pelo Fire.
 
+    Os parâmetros de ``__init__`` são opções globais, aceites com qualquer
+    subcomando (antes ou depois dele): ``--lang``, ``--log-level`` e
+    ``--log-file``.
+
     Args:
-        lang (str): Idioma das respostas ('PT' ou 'EN'); ``--lang`` em qualquer
-            subcomando.
+        lang (str): Idioma das respostas ('PT' ou 'EN').
+        log_level (str): Nível dos registos na consola: ``DEBUG``, ``INFO`` (por
+            omissão), ``WARNING`` ou ``ERROR``. Vão para stderr, por isso o
+            resultado em stdout fica limpo.
+        log_file (str | None): Acrescenta a este ficheiro um registo completo
+            (até DEBUG, com data e hora). Um nome sem pasta é escrito em ``outputs/``.
     """
 
-    def __init__(self, lang: str = DEFAULT_LANG) -> None:
-        """Cria o cliente; os testes substituem ``_ine`` por um cliente simulado."""
+    def __init__(
+        self,
+        lang: str = DEFAULT_LANG,
+        log_level: str = "INFO",
+        log_file: str | None = None,
+    ) -> None:
+        """Configura os registos e cria o cliente.
+
+        Os testes substituem ``_ine`` por um cliente simulado.
+        """
+        _configure_logging(
+            str(log_level), str(self._resolve_out(str(log_file))) if log_file else None
+        )
         self._ine = INEClient(lang=str(lang))
 
     @staticmethod
@@ -257,6 +380,8 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
     else:
         msg = f"extensão não suportada: {destino.suffix!r} (use .csv ou .json)"
         raise ValueError(msg)
+    # Em DEBUG: em INFO (o nível por omissão) repetiria a linha de estado abaixo.
+    _log.debug("Escritas %d linhas em %s", len(df), destino)
     return f"Escritas {len(df)} linhas em {destino}"
 
 
@@ -273,7 +398,6 @@ def main(argv: list[str] | None = None) -> None:
     """
     import fire
 
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     args = list(sys.argv[1:] if argv is None else argv)
     # Compatibilidade: ``ine VARCD [--dados] ...`` (sem subcomando) -> inspecionar.
     if args and not args[0].startswith("-") and args[0] not in _COMANDOS:
@@ -281,5 +405,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         fire.Fire(_Cli, command=args, name="ine")
     except (ValueError, requests.RequestException) as exc:
+        # O traceback segue para o registo (visível com --log-level debug e sempre
+        # escrito em --log-file); a consola mostra só a linha curta.
+        _log.debug("Comando falhou", exc_info=True)
         sys.stderr.write(f"Erro: {exc}\n")
         raise SystemExit(1) from exc

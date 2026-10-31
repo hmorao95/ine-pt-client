@@ -128,6 +128,37 @@ uv run ine --help
 The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
 [--fim ...] [--lang ...]`, still works: it runs `inspecionar`.
 
+## Logging
+
+The library logs to the `ine` logger and stays silent until you attach a
+handler. Each request (endpoint, parameters, HTTP status and elapsed time), each
+batch of periods and each pause between requests go out at `DEBUG`; one summary
+line per series fetched (`varcd=…: obtidas N linhas (…) em K pedido(s)`) goes out
+at `INFO`. Log messages are in Portuguese, like the rest of the CLI output. The
+API is public, so there is no key to hide.
+
+```python
+import logging
+
+logging.basicConfig(format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("ine").setLevel(logging.INFO)
+```
+
+On the command line, two flags work with any subcommand (before or after it):
+
+```bash
+# Colored log lines on stderr; stdout keeps only the command's output
+uv run ine obter 0011889 --inicio 2015-01-01 --log-level debug
+
+# Also append a full DEBUG log with timestamps (bare names go to outputs/)
+uv run ine obter 0011889 --out ipi.csv --log-file ine.log
+```
+
+`--log-level` takes `debug`, `info` (the default, which keeps the progress lines
+the CLI already printed), `warning` (quiet) or `error`. When a command fails, the
+short error is printed as before and the full traceback goes to the log (visible
+with `--log-level debug`, always kept in `--log-file`).
+
 ## Development
 
 See [AGENTS.md](AGENTS.md) for the quality gate (ruff, codespell, deptry,

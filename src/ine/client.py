@@ -57,7 +57,13 @@ if TYPE_CHECKING:
 
     from pandas.api.typing import NaTType
 
+# Logger do pacote. Como biblioteca, só emite registos; o NullHandler mantém-nos
+# silenciosos até uma aplicação (ou a CLI, ver ``ine.cli._configure_logging``)
+# lhe ligar um handler, ex. ``logging.getLogger("ine").setLevel("DEBUG")``.
+# DEBUG: cada pedido, o estado HTTP e o tempo, cada bloco e cada pausa; INFO: um
+# resumo por série obtida. A API é pública: não há chave a esconder.
 logger = logging.getLogger("ine")
+logger.addHandler(logging.NullHandler())
 
 _T = TypeVar("_T")
 
@@ -377,11 +383,34 @@ class INEClient:
         Raises:
             requests.HTTPError: Se o servidor devolver um estado de erro.
         """
+        # Regista o endpoint (último segmento do URL) e os parâmetros do pedido.
+        endpoint = url.rsplit("/", 1)[-1]
+        logger.debug(
+            "GET %s %s", endpoint, "&".join(f"{k}={v}" for k, v in params.items())
+        )
+        inicio = time.monotonic()
         resp = self.session.get(url, params=params, timeout=self.timeout)
+        logger.debug(
+            "HTTP %s de %s em %.2fs",
+            resp.status_code,
+            endpoint,
+            time.monotonic() - inicio,
+        )
         resp.raise_for_status()
         # A API nem sempre anuncia a codificação; força-se UTF-8 para preservar acentos.
         resp.encoding = "utf-8"
         return resp.text
+
+    @staticmethod
+    def _pausar(segundos: float) -> None:
+        """Dorme entre pedidos, para não sobrecarregar a API, e regista a pausa.
+
+        Args:
+            segundos: Duração da pausa; zero ou menos não dorme.
+        """
+        if segundos > 0:
+            logger.debug("Pausa de %.1fs entre pedidos", segundos)
+            time.sleep(segundos)
 
     # -- Metainformação --------------------------------------------------- #
 
@@ -575,21 +604,37 @@ class INEClient:
             return pd.DataFrame()
 
         frames: list[pd.DataFrame] = []
+        pedidos = 0
         for i, bloco in enumerate(_blocos(periodos, tam_bloco)):
-            frames.extend(
-                self._tidy(node, md)
-                for node in self._pedir_blocos(varcd, lang, bloco, filtros_fixos, i)
+            logger.debug(
+                "varcd=%s: bloco %d, %d período(s) (%s a %s)",
+                varcd,
+                i + 1,
+                len(bloco),
+                bloco[0],
+                bloco[-1],
             )
+            for node in self._pedir_blocos(varcd, lang, bloco, filtros_fixos, i):
+                pedidos += 1
+                frames.append(self._tidy(node, md))
 
-        if not frames:
-            return pd.DataFrame()
-        df = pd.concat(frames, ignore_index=True)
-        # Recorta a janela também no resultado (o modo dims[1] não a aplicou acima).
-        if inicio is not None:
-            df = df[df["periodo"] >= pd.Timestamp(inicio)]
-        if fim is not None:
-            df = df[df["periodo"] <= pd.Timestamp(fim)]
-        return df.reset_index(drop=True)
+        df = pd.DataFrame()
+        if frames:
+            df = pd.concat(frames, ignore_index=True)
+            # Recorta a janela também no resultado (o modo dims[1] não a aplicou).
+            if inicio is not None:
+                df = df[df["periodo"] >= pd.Timestamp(inicio)]
+            if fim is not None:
+                df = df[df["periodo"] <= pd.Timestamp(fim)]
+            df = df.reset_index(drop=True)
+        logger.info(
+            "varcd=%s: obtidas %d linhas (%d período(s)) em %d pedido(s)",
+            varcd,
+            len(df),
+            len(periodos),
+            pedidos,
+        )
+        return df
 
     def _pedir_blocos(
         self,
@@ -623,25 +668,25 @@ class INEClient:
                 "sim" if self._modo_multi else "não (mais lento)",
             )
             yield node
-            time.sleep(self.pausa if self._modo_multi else self.pausa_lento)
+            self._pausar(self.pausa if self._modo_multi else self.pausa_lento)
             if self._modo_multi:
                 return
             # Modo lento: o teste devolveu 1 período; os restantes pedem-se um a um.
             resto = bloco[1:] if len(bloco) > 1 else []
             for cod in resto:
                 yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
-                time.sleep(self.pausa_lento)
+                self._pausar(self.pausa_lento)
             return
 
         if self._modo_multi:
             yield self.obter_bruto(
                 varcd, lang=lang, Dim1=_juntar(bloco), **filtros_fixos
             )
-            time.sleep(self.pausa)
+            self._pausar(self.pausa)
         else:
             for cod in bloco:
                 yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
-                time.sleep(self.pausa_lento)
+                self._pausar(self.pausa_lento)
 
     # -- Conversão -------------------------------------------------------- #
 

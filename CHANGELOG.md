@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Logging: the library logs to the `ine` logger (silent by default via a
+  `NullHandler`). Each request, its HTTP status and elapsed time, each batch of
+  periods and each pause are logged at DEBUG; one summary per series fetched at
+  INFO. Messages stay in Portuguese.
+- CLI flags `--log-level` (colored console output on stderr, via `colorlog`;
+  default `info`, so the CLI shows the same progress lines as before) and
+  `--log-file` (appends a full DEBUG log with timestamps; a bare name goes under
+  `outputs/`), accepted with any subcommand. On a failed command the traceback
+  goes to the log. This replaces the CLI's `logging.basicConfig` call, so the
+  CLI no longer configures the root logger.
+
 ### Changed
 
 - The repository was renamed from `fetch_ine_pt` to `ine-pt-api`, and the
