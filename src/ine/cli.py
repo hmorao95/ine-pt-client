@@ -24,6 +24,7 @@ continua a funcionar: é encaminhada para ``inspecionar``.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -475,6 +476,84 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
     return f"Escritas {len(df)} linhas em {destino}"
 
 
+# Um texto entre aspas (deixado como está) ou uma palavra numérica com zero à
+# esquerda fora de aspas, como ``0101`` ou ``00``.
+_ZERO_A_ESQUERDA = re.compile(
+    r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<![\w.])(0\d[\w.]*)"""
+)
+
+
+def _codigo_texto(valor: str) -> str:
+    """Devolve um código tal como foi escrito, sem um par de aspas à volta.
+
+    É a função de interpretação do Fire para ``varcd``. O interpretador do Fire
+    converteria o texto num literal Python; esta mantém-no como texto. A forma
+    habitual de contornar o Fire, pôr o valor entre aspas (``'"0011889"'``),
+    continua a funcionar: retira-se um par de aspas iguais à volta do valor.
+
+    Args:
+        valor (str): O texto do argumento na linha de comandos.
+
+    Returns:
+        str: O código em texto.
+    """
+    if len(valor) > 1 and valor[0] == valor[-1] and valor[0] in "\"'":
+        return valor[1:-1]
+    return valor
+
+
+def _literal_com_codigos(valor: str) -> object:
+    """Interpreta ``--dims`` como o Fire, mas guarda códigos com zero à esquerda.
+
+    O Fire lê ``{3: [17, 20]}`` como um dicionário Python. Um código como
+    ``0101`` (CAE, freguesia) não é um literal Python válido, por isso o Fire
+    desistia do dicionário inteiro e passava o texto em bruto (``dims`` deixava de
+    ser um dicionário); e ``00`` virava o inteiro ``0``. Aqui, cada palavra
+    numérica com zero à esquerda fora de aspas passa a texto entre aspas antes de
+    o Fire interpretar o valor: ``{2: 0101}`` dá ``{2: '0101'}``. O resto é lido
+    como antes.
+
+    Args:
+        valor (str): O texto do argumento na linha de comandos.
+
+    Returns:
+        object: O valor interpretado (normalmente um dicionário).
+    """
+    from fire import parser  # Importado só aqui: a biblioteca não carrega o Fire.
+
+    citado = _ZERO_A_ESQUERDA.sub(lambda m: m.group(1) or repr(m.group(2)), valor)
+    return parser.DefaultParseValue(citado)
+
+
+#: Parâmetros da CLI que levam códigos e a função do Fire que os interpreta.
+#: O Fire lê cada argumento como literal Python quando pode; estas funções
+#: garantem que os zeros à esquerda chegam ao cliente.
+_PARAMETROS_CODIGO = {"varcd": _codigo_texto, "dims": _literal_com_codigos}
+
+
+def _manter_codigos_em_texto() -> None:
+    """Faz a CLI passar os códigos tal como foram escritos.
+
+    Regista no Fire (``fire.decorators.SetParseFns``) a função de
+    :data:`_PARAMETROS_CODIGO` para cada parâmetro de código, em todos os
+    subcomandos que o têm. Vale para ``--dims X``, ``--dims=X`` e para a forma
+    posicional, antes ou depois de outras opções. O Fire guarda isto no próprio
+    método, por isso chamar outra vez não faz mal. :func:`main` chama-a; os testes
+    que usam o Fire diretamente também.
+    """
+    import inspect  # Encontra os subcomandos que têm um parâmetro de código.
+
+    from fire import decorators  # Importado só aqui: a biblioteca não carrega o Fire.
+
+    for nome in dir(_Cli):
+        comando = getattr(_Cli, nome)
+        if nome.startswith("_") or not inspect.isfunction(comando):
+            continue
+        params = inspect.signature(comando).parameters
+        if funcoes := {p: f for p, f in _PARAMETROS_CODIGO.items() if p in params}:
+            decorators.SetParseFns(**funcoes)(comando)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Ponto de entrada do comando ``ine`` (CLI gerada pelo Fire).
 
@@ -492,6 +571,7 @@ def main(argv: list[str] | None = None) -> None:
     # Compatibilidade: ``ine VARCD [--dados] ...`` (sem subcomando) -> inspecionar.
     if args and not args[0].startswith("-") and args[0] not in _COMANDOS:
         args.insert(0, "inspecionar")
+    _manter_codigos_em_texto()
     try:
         fire.Fire(_Cli, command=args, name="ine")
     except (ValueError, requests.RequestException) as exc:

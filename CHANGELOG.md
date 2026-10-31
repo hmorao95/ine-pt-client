@@ -70,6 +70,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A test that the version agrees across `pyproject.toml`, `CITATION.cff`, the
   README citation and `ine.__version__`.
 
+### Fixed
+
+- CLI: codes keep their leading zeros. python-fire reads arguments as Python
+  literals, and a code such as `0101` (a CAE or parish code) is not a valid
+  literal, so `--dims '{2: 0101}'` reached the client as raw text and failed
+  with `AttributeError`; `{3: 00}` became `0`. Bare numbers with a leading zero
+  in `--dims` are now kept as text, and `varcd` is passed on exactly as typed.
+
 ## [0.1.0] - 2026-09-25
 
 ### Added

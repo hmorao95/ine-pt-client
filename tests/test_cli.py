@@ -8,16 +8,26 @@ pelo Fire, através de ``main([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import fire
 import pandas as pd
 import pytest
 import requests
+from fire import decorators
 
 import ine
 from ine import INEClient
 from ine.__main__ import main as main_antigo
-from ine.cli import _Cli, _normalizar_dims, main
+from ine.cli import (
+    _PARAMETROS_CODIGO,
+    _Cli,
+    _codigo_texto,
+    _literal_com_codigos,
+    _manter_codigos_em_texto,
+    _normalizar_dims,
+    main,
+)
 from tests.test_client import FakeAPI
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -103,6 +113,109 @@ def test_normalizar_dims() -> None:
     """Códigos lidos pelo Fire como números passam a texto."""
     assert _normalizar_dims(None) is None
     assert _normalizar_dims({"3": 17, 4: ["A", 2]}) == {3: "17", 4: ["A", "2"]}
+
+
+@pytest.fixture
+def pedidos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Substitui ``INEClient.obter`` por um registo do que a CLI lhe passa."""
+    registo: list[dict[str, Any]] = []
+
+    def obter(self: INEClient, varcd: str, **kwargs: Any) -> pd.DataFrame:
+        registo.append({"varcd": varcd, **kwargs})
+        return pd.DataFrame()
+
+    monkeypatch.setattr(INEClient, "obter", obter)
+    return registo
+
+
+@pytest.mark.parametrize(
+    ("comando", "dims"),
+    [
+        # Um código com zero à esquerda fazia o Fire desistir do dicionário.
+        (["obter", "0011889", "--dims", "{2: 0101}"], {2: "0101"}),
+        (["obter", "0011889", "--dims", "{3: [01, 02]}"], {3: ["01", "02"]}),
+        # Um código só de zeros virava o inteiro 0.
+        (["obter", "0011889", "--dims", "{3: 00}"], {3: "00"}),
+        # O resto lê-se como antes.
+        (["obter", "0011889", "--dims", "{3: [17, 20]}"], {3: ["17", "20"]}),
+        (["obter", "0011889", "--dims", '{3: ["01", "1.10"]}'], {3: ["01", "1.10"]}),
+        (
+            ["obter", "0011889", "--dims", "{1: S7A2020, 3: 011}"],
+            {1: "S7A2020", 3: "011"},
+        ),
+        # A forma --opção=valor, a opção antes do posicional e a forma posicional.
+        (["obter", "0011889", "--dims={2: 0101}"], {2: "0101"}),
+        (["obter", "--dims", "{2: 0101}", "0011889"], {2: "0101"}),
+        (["obter", "0011889", "{2: 0101}"], {2: "0101"}),
+    ],
+)
+def test_cli_mantem_zeros_a_esquerda_em_dims(
+    comando: list[str], dims: dict[int, Any], pedidos: list[dict[str, Any]]
+) -> None:
+    """Os códigos de ``--dims`` chegam ao cliente com os zeros à esquerda."""
+    _manter_codigos_em_texto()
+    fire.Fire(_Cli(), command=comando)
+    assert pedidos[-1] == {
+        "varcd": "0011889",
+        "dims": dims,
+        "inicio": None,
+        "fim": None,
+        "tidy": False,
+    }
+
+
+@pytest.mark.parametrize("varcd", ["0011889", '"0011889"', "'0011889'"])
+def test_cli_mantem_varcd_em_texto(varcd: str, pedidos: list[dict[str, Any]]) -> None:
+    """O ``varcd`` chega tal como foi escrito, mesmo já entre aspas."""
+    _manter_codigos_em_texto()
+    fire.Fire(_Cli(), command=["obter", varcd])
+    assert pedidos[-1]["varcd"] == "0011889"
+
+
+def test_main_mantem_codigos(pedidos: list[dict[str, Any]]) -> None:
+    """O ponto de entrada aplica o tratamento dos códigos por si."""
+    main(["--log-level", "warning", "obter", "0011889", "--dims", "{3: [01, 02]}"])
+    assert pedidos[-1]["dims"] == {3: ["01", "02"]}
+
+
+def test_todos_os_subcomandos_com_codigos_os_mantem() -> None:
+    """Cada subcomando com ``varcd`` ou ``dims`` recebe a função de interpretação."""
+    _manter_codigos_em_texto()
+    for nome in ("metadados", "periodos", "titulo", "inspecionar"):
+        nomeados = decorators.GetParseFns(getattr(_Cli, nome))["named"]
+        assert nomeados == {"varcd": _codigo_texto}
+    nomeados = decorators.GetParseFns(_Cli.obter)["named"]
+    assert nomeados == _PARAMETROS_CODIGO
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("{2: 0101}", {2: "0101"}),
+        ('{2: \'0101\', 3: "0x\\" 01"}', {2: "0101", 3: '0x" 01'}),
+        ("{3: [17, 1.5]}", {3: [17, 1.5]}),
+        ("0101", "0101"),
+        ("00", "00"),
+    ],
+)
+def test_literal_com_codigos(texto: str, esperado: object) -> None:
+    """Só as palavras numéricas com zero à esquerda fora de aspas passam a texto."""
+    assert _literal_com_codigos(texto) == esperado
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("0011889", "0011889"),
+        ('"0011889"', "0011889"),
+        ("\"x'", "\"x'"),
+        ('"', '"'),
+        ("", ""),
+    ],
+)
+def test_codigo_texto(texto: str, esperado: str) -> None:
+    """Retira-se só um par de aspas iguais à volta do valor inteiro."""
+    assert _codigo_texto(texto) == esperado
 
 
 def test_erros_esperados_saem_com_codigo_1(

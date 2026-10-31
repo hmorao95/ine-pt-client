@@ -186,6 +186,12 @@ uv run ine --help
 2021, monthly). A bare output filename is written under `outputs/`.
 `python -m ine ...` works too.
 
+Codes keep their leading zeros: `varcd` is passed on exactly as typed, and a
+bare number with a leading zero in `--dims` stays text, so
+`--dims '{3: [01, 02]}'` filters on the codes `01` and `02` (other bare numbers,
+like `17`, are turned into text as before). This works with `--dims X`,
+`--dims=X` and positionally.
+
 The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
 [--fim ...] [--lang ...]`, still works: it runs `inspecionar`.
 
