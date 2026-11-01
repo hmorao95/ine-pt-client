@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docstrings document `Returns`/`Raises` throughout (no behaviour change).
   `_juntar` accepts any iterable of codes and converts each to text, as it
   already did at runtime.
+- CI fails when test coverage drops below 94%: `fail_under = 94` in
+  `[tool.coverage.report]`, which `uv run pytest` enforces (coverage was
+  96.44% when the threshold was set).
 
 ### Added
 
