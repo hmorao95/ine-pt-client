@@ -17,8 +17,7 @@ dependencies = [
     "requests>=2.31.0",
     "urllib3>=1.26",
     "pandas>=2.2.2",
-    "fire>=0.6",
-    "colorlog>=6.8",
+    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.0",
     "pyarrow>=15.0",
 ]
 
@@ -69,6 +68,10 @@ default-groups = ["dev", "typing"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.metadata]
+# wrapkit is installed from GitHub by tag (it is not on PyPI).
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/ine"]
 
@@ -77,8 +80,9 @@ packages = ["src/ine"]
 # --------------------------------------------------------------------------- #
 [tool.deptry.per_rule_ignores]
 # pyarrow is the Parquet engine (and the polars bridge): pandas imports it, not
-# this package, so deptry sees it as unused.
-DEP002 = ["pyarrow"]
+# this package. The polars extra is imported by wrapkit (fire and colorlog also
+# come with wrapkit). Both would otherwise look unused to deptry.
+DEP002 = ["pyarrow", "polars"]
 
 # --------------------------------------------------------------------------- #
 # codespell

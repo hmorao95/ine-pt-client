@@ -39,7 +39,6 @@ quem o usa (ver ``ine_eii.py``).
 from __future__ import annotations
 
 import json
-import logging
 import re
 import time
 import unicodedata
@@ -51,6 +50,9 @@ import pandas as pd
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from wrapkit.frames import as_polars, empty_tidy, tidy_frame
+from wrapkit.io import write_frame
+from wrapkit.log import package_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -64,8 +66,7 @@ if TYPE_CHECKING:
 # lhe ligar um handler, ex. ``logging.getLogger("ine").setLevel("DEBUG")``.
 # DEBUG: cada pedido, o estado HTTP e o tempo, cada bloco e cada pausa; INFO: um
 # resumo por série obtida. A API é pública: não há chave a esconder.
-logger = logging.getLogger("ine")
-logger.addHandler(logging.NullHandler())
+logger = package_logger("ine")
 
 _T = TypeVar("_T")
 
@@ -814,8 +815,7 @@ class INEClient:
             Path: O caminho escrito.
         """
         df = self._obter_pandas(varcd, **kwargs)
-        destino = Path(path)
-        df.to_parquet(destino, index=False)
+        destino = write_frame(df, path, "parquet")
         logger.info("Escritas %d linhas em %s", len(df), destino)
         return destino
 
@@ -1082,23 +1082,20 @@ def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
         origem.append(("geocod", "geo"))
     outras = [str(c) for c in df.columns if _DIM_RE.match(str(c))]
     origem += [(c, c) for c in sorted(outras, key=lambda c: int(c.split("_")[1]))]
-
-    datas = df["periodo"] if "periodo" in df.columns else pd.Series([], dtype=object)
-    tidy = pd.DataFrame(
-        {_TIDY_DATA: pd.to_datetime(datas).astype("datetime64[ns]").to_numpy()}
-    )
-    for col, nome in origem:
-        valores = df[col] if col in df.columns else pd.Series([], dtype=object)
-        tidy[nome] = valores.astype(pd.StringDtype()).array
-    numeros = df["valor"] if "valor" in df.columns else pd.Series([], dtype=float)
-    tidy[_TIDY_VALOR] = (
-        pd.to_numeric(numeros, errors="coerce").astype("float64").to_numpy()
-    )
-    tidy[_TIDY_UNIDADE] = pd.Series(
-        [unidade or pd.NA] * len(tidy), index=tidy.index, dtype=pd.StringDtype()
-    )
     dims = [nome for _, nome in origem]
-    return tidy.sort_values([*dims, _TIDY_DATA], kind="stable").reset_index(drop=True)
+    if df.empty:
+        return empty_tidy(dims)
+    # O wrapkit dá a ordem das colunas, os tipos e a ordenação comuns; uma
+    # unidade em falta (ou vazia) fica <NA>.
+    tidy = pd.DataFrame(
+        {
+            _TIDY_DATA: df["periodo"],
+            **{nome: df[col] for col, nome in origem},
+            _TIDY_VALOR: df["valor"],
+            _TIDY_UNIDADE: unidade,
+        }
+    )
+    return tidy_frame(tidy, dims)
 
 
 def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
@@ -1108,20 +1105,10 @@ def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
         df: O DataFrame a converter.
 
     Returns:
-        pl.DataFrame: Os mesmos dados em polars.
-
-    Raises:
-        ImportError: Se o polars não estiver instalado.
+        pl.DataFrame: Os mesmos dados em polars; um ``ImportError`` que indica o
+            extra ``polars`` se o polars não estiver instalado.
     """
-    try:
-        # Extra opcional: importado só quando pedido.
-        import polars as pl
-    except ImportError as exc:
-        msg = (
-            'polars is not installed; install it with pip install "ine-pt-api[polars]"'
-        )
-        raise ImportError(msg) from exc
-    return pl.from_pandas(df)
+    return as_polars(df, "ine-pt-api")
 
 
 # --------------------------------------------------------------------------- #

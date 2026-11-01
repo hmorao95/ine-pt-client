@@ -32,6 +32,13 @@ Layout:
   artifact; it is not deployed.
 - `outputs/`: default destination for CLI extracts (gitignored).
 
+Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
+pinned by git tag in `pyproject.toml`: CLI logging and the `main()` runner
+(given the Portuguese `Erro` / `Comando falhou` texts), Fire's code parsing,
+the tidy shape, polars conversion and Parquet writing. Fix shared bugs there,
+release a tag, then bump the pin here. The HTTP session, the end-of-period rule
+(`fim` is the last day, inclusive) and the incremental helpers stay here.
+
 ## Setup
 
 Managed with [uv](https://docs.astral.sh/uv/). One command:
@@ -90,7 +97,7 @@ Portuguese words that codespell mistakes for English typos go in
 - **Statelessness**: the client keeps no cache; incremental caching is the
   caller's job.
 - **Line length**: formatter targets 88; `E501` allows up to 150.
-- **Imports**: fire is imported lazily inside `main()` on purpose.
+- **Imports**: fire is imported lazily (inside wrapkit's CLI helpers) on purpose.
 
 ## Tests
 

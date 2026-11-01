@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The shared plumbing now comes from
+  [`wrapkit`](https://github.com/hmorao95/wrapkit) v0.2.0, a new runtime
+  dependency installed from GitHub by tag: CLI logging, the `main()` runner,
+  Fire's code parsing, the tidy shape, polars conversion and Parquet writing.
+  `fire` and `colorlog` arrive through it. The public API, outputs and the
+  Portuguese messages are unchanged.
+- `--tidy` and `--dados` now work in any position, including right before a
+  positional argument (`ine obter --tidy 0011889`).
 - `pre-commit` is no longer a dev dependency: run the hooks with
   `uvx pre-commit` (for example `uvx pre-commit install`). This drops
   `virtualenv` and `filelock` from `uv.lock`; filelock has no patched release

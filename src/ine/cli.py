@@ -23,14 +23,14 @@ continua a funcionar: é encaminhada para ``inspecionar``.
 
 from __future__ import annotations
 
-import logging
-import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import requests
+from wrapkit.cli import as_text, literal_keeping_codes, resolve_out, run, set_parse_fns
+from wrapkit.log import LOG_LEVELS, PlainFormatter, configure_logging, package_logger
 
 from ine.client import DEFAULT_LANG, INEClient
 
@@ -57,39 +57,17 @@ _COMANDOS = frozenset(
 )
 
 # O mesmo logger do cliente (``ine``): a CLI liga-lhe os seus handlers.
-_log = logging.getLogger("ine")
+_log = package_logger("ine")
 
 # Níveis aceites pela opção ``--log-level``.
-_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+_LOG_LEVELS = LOG_LEVELS
 
 # Marca os handlers que a CLI instala, para que reconfigurar os substitua em vez
 # de os acumular.
 _CLI_HANDLER_FLAG = "_ine_cli_handler"
 
-
-class _PlainFormatter(logging.Formatter):
-    """Formatador do ficheiro de registo que escreve sempre tracebacks sem cor.
-
-    O ``logging`` guarda em ``exc_text`` o traceback já formatado de um registo,
-    para o handler seguinte. O formatador colorido da consola (em Python 3.13+)
-    formata-o com códigos de cor ANSI, que passariam para o ficheiro; este
-    formatador não usa essa cópia e formata o traceback de novo.
-    """
-
-    def format(self, record: logging.LogRecord) -> str:
-        """Formata um registo, voltando a escrever o traceback em texto simples.
-
-        Args:
-            record (logging.LogRecord): O registo a formatar.
-
-        Returns:
-            str: A(s) linha(s) formatada(s).
-        """
-        cached, record.exc_text = record.exc_text, None
-        try:
-            return super().format(record)
-        finally:
-            record.exc_text = cached
+# Formatador do ficheiro de registo: escreve sempre os tracebacks sem cor.
+_PlainFormatter = PlainFormatter
 
 
 def _configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
@@ -111,53 +89,14 @@ def _configure_logging(level: str = "INFO", log_file: str | None = None) -> None
     Raises:
         ValueError: Se ``level`` não for um dos níveis aceites.
     """
-    # Importado só aqui, como o fire: só a CLI precisa de cores.
-    import colorlog
-
+    # Valida aqui, para que a mensagem de erro saia em português.
     nome = str(level).upper()
     if nome not in _LOG_LEVELS:
         msg = (
             f"log_level tem de ser um de {', '.join(_LOG_LEVELS)}; recebido {level!r}."
         )
         raise ValueError(msg)
-    nivel_consola = getattr(logging, nome)
-
-    # Retira os handlers que uma chamada anterior instalou; mantém os restantes.
-    for handler in list(_log.handlers):
-        if getattr(handler, _CLI_HANDLER_FLAG, False):
-            _log.removeHandler(handler)
-            handler.close()
-
-    consola = colorlog.StreamHandler(sys.stderr)
-    consola.setLevel(nivel_consola)
-    consola.setFormatter(
-        colorlog.ColoredFormatter(
-            "%(log_color)s%(asctime)s - %(levelname)s%(reset)s %(message)s",
-            datefmt="%H:%M:%S",
-            log_colors={
-                "DEBUG": "cyan",
-                "INFO": "green",
-                "WARNING": "yellow",
-                "ERROR": "red",
-                "CRITICAL": "red,bg_white",
-            },
-        )
-    )
-    handlers: list[logging.Handler] = [consola]
-
-    if log_file:
-        ficheiro = logging.FileHandler(log_file, mode="a", encoding="utf-8")
-        ficheiro.setLevel(logging.DEBUG)
-        ficheiro.setFormatter(
-            _PlainFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-        )
-        handlers.append(ficheiro)
-
-    for handler in handlers:
-        setattr(handler, _CLI_HANDLER_FLAG, True)
-        _log.addHandler(handler)
-    # O logger tem de deixar passar o nível mais detalhado que algum handler quer.
-    _log.setLevel(logging.DEBUG if log_file else nivel_consola)
+    configure_logging(_log, nome, log_file, flag=_CLI_HANDLER_FLAG)
 
 
 def _resumo(md: Metadados) -> str:
@@ -209,16 +148,8 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
     }
 
 
-def _texto_ou_none(valor: object) -> str | None:
-    """Converte um argumento opcional do Fire em texto (None mantém-se None).
-
-    Args:
-        valor (object): Valor recebido da linha de comandos.
-
-    Returns:
-        str | None: ``str(valor)``, ou None.
-    """
-    return None if valor is None else str(valor)
+# Converte um argumento opcional do Fire em texto (None mantém-se None).
+_texto_ou_none = as_text
 
 
 class _Cli:
@@ -262,12 +193,7 @@ class _Cli:
         Returns:
             Path: O caminho onde escrever.
         """
-        candidato = Path(path)
-        if candidato.parent == Path():
-            outputs = Path("outputs")
-            outputs.mkdir(exist_ok=True)
-            return outputs / candidato.name
-        return candidato
+        return Path(resolve_out(path))
 
     def metadados(self, varcd: str) -> str:
         """Mostra a metainformação de um indicador (dimensões e categorias).
@@ -480,13 +406,6 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
     return f"Escritas {len(df)} linhas em {destino}"
 
 
-# Um texto entre aspas (deixado como está) ou uma palavra numérica com zero à
-# esquerda fora de aspas, como ``0101`` ou ``00``.
-_ZERO_A_ESQUERDA = re.compile(
-    r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<![\w.])(0\d[\w.]*)"""
-)
-
-
 def _codigo_texto(valor: str) -> str:
     """Devolve um código tal como foi escrito, sem um par de aspas à volta.
 
@@ -506,27 +425,13 @@ def _codigo_texto(valor: str) -> str:
     return valor
 
 
-def _literal_com_codigos(valor: str) -> object:
-    """Interpreta ``--dims`` como o Fire, mas guarda códigos com zero à esquerda.
-
-    O Fire lê ``{3: [17, 20]}`` como um dicionário Python. Um código como
-    ``0101`` (CAE, freguesia) não é um literal Python válido, por isso o Fire
-    desistia do dicionário inteiro e passava o texto em bruto (``dims`` deixava de
-    ser um dicionário); e ``00`` virava o inteiro ``0``. Aqui, cada palavra
-    numérica com zero à esquerda fora de aspas passa a texto entre aspas antes de
-    o Fire interpretar o valor: ``{2: 0101}`` dá ``{2: '0101'}``. O resto é lido
-    como antes.
-
-    Args:
-        valor (str): O texto do argumento na linha de comandos.
-
-    Returns:
-        object: O valor interpretado (normalmente um dicionário).
-    """
-    from fire import parser  # Importado só aqui: a biblioteca não carrega o Fire.
-
-    citado = _ZERO_A_ESQUERDA.sub(lambda m: m.group(1) or repr(m.group(2)), valor)
-    return parser.DefaultParseValue(citado)
+# Interpreta ``--dims`` como o Fire, mas guarda códigos com zero à esquerda.
+# O Fire lê ``{3: [17, 20]}`` como um dicionário Python. Um código como ``0101``
+# (CAE, freguesia) não é um literal Python válido, por isso o Fire desistiria do
+# dicionário inteiro; e ``00`` viraria o inteiro ``0``. Cada palavra numérica com
+# zero à esquerda fora de aspas passa a texto antes de o Fire interpretar o
+# valor: ``{2: 0101}`` dá ``{2: '0101'}``.
+_literal_com_codigos = literal_keeping_codes
 
 
 #: Parâmetros da CLI que levam códigos e a função do Fire que os interpreta.
@@ -545,17 +450,7 @@ def _manter_codigos_em_texto() -> None:
     método, por isso chamar outra vez não faz mal. :func:`main` chama-a; os testes
     que usam o Fire diretamente também.
     """
-    import inspect  # Encontra os subcomandos que têm um parâmetro de código.
-
-    from fire import decorators  # Importado só aqui: a biblioteca não carrega o Fire.
-
-    for nome in dir(_Cli):
-        comando = getattr(_Cli, nome)
-        if nome.startswith("_") or not inspect.isfunction(comando):
-            continue
-        params = inspect.signature(comando).parameters
-        if funcoes := {p: f for p, f in _PARAMETROS_CODIGO.items() if p in params}:
-            decorators.SetParseFns(**funcoes)(comando)
+    set_parse_fns(_Cli, _PARAMETROS_CODIGO)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -565,22 +460,23 @@ def main(argv: list[str] | None = None) -> None:
         argv (list[str] | None): Argumentos; se None, usa ``sys.argv[1:]``.
             Passar uma lista permite correr a CLI nos testes.
 
-    Raises:
-        SystemExit: Com código 1, depois de escrever uma mensagem curta, num erro
-            esperado (resposta inválida, falha HTTP, extensão não suportada).
+    Num erro esperado (resposta inválida, falha HTTP, extensão não suportada)
+    escreve uma linha curta ``Erro: ...`` e sai com código 1; o traceback segue
+    para o registo (visível com ``--log-level debug`` e sempre escrito em
+    ``--log-file``). ``--tidy`` e ``--dados`` funcionam em qualquer posição.
     """
-    import fire
-
     args = list(sys.argv[1:] if argv is None else argv)
     # Compatibilidade: ``ine VARCD [--dados] ...`` (sem subcomando) -> inspecionar.
     if args and not args[0].startswith("-") and args[0] not in _COMANDOS:
         args.insert(0, "inspecionar")
     _manter_codigos_em_texto()
-    try:
-        fire.Fire(_Cli, command=args, name="ine")
-    except (ValueError, requests.RequestException) as exc:
-        # O traceback segue para o registo (visível com --log-level debug e sempre
-        # escrito em --log-file); a consola mostra só a linha curta.
-        _log.debug("Comando falhou", exc_info=True)
-        sys.stderr.write(f"Erro: {exc}\n")
-        raise SystemExit(1) from exc
+    run(
+        _Cli,
+        name="ine",
+        logger=_log,
+        expected=(ValueError, requests.RequestException),
+        argv=args,
+        bool_flags=("tidy", "dados"),
+        error_prefix="Erro",
+        failure_message="Comando falhou",
+    )
