@@ -121,8 +121,9 @@ Portuguese words that codespell mistakes for English typos go in
      (`uv lock`);
   3. commit, push, wait for CI;
   4. `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- A published GitHub release triggers `.github/workflows/publish.yml` (uv build
-  and `uv publish` via PyPI Trusted Publishing, no token), which re-checks that
-  the tag, `pyproject` and `CITATION` versions agree. The package is not on PyPI
-  yet, and the name `ine-pt-api` may not be available there: settle the PyPI
-  name and the Trusted Publisher before the first published release.
+- Publishing is manual: a published GitHub release no longer publishes to PyPI
+  (the package is not on PyPI yet). Run the Publish workflow
+  (`.github/workflows/publish.yml`: uv build + `uv publish` via PyPI Trusted
+  Publishing, no token) by hand once a Trusted Publisher exists.
+  The name `ine-pt-api` may not be available on PyPI: settle the PyPI name
+  first.

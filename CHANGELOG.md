@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-01
+
 ### Added
 
 - Documentation site (Sphinx + PyData theme + MyST) in `docs/`: installation,
@@ -118,5 +120,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hmorao95/ine-pt-api/releases/tag/v0.1.0

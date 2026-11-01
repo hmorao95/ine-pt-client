@@ -20,7 +20,7 @@ from ine.client import (
 )
 
 # Manter em sincronia com [project.version] no pyproject.toml e CITATION.cff.
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # __all__ define a API suportada e o que `from ine import *` expõe.
 __all__ = [
