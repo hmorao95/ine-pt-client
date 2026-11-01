@@ -109,6 +109,16 @@ def test_obter_filtra_e_escreve(
     assert destino.exists()
 
 
+def test_obter_fim_ano_simples_cobre_o_ano(
+    fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--fim 2005`` (que o Fire passa como int) inclui o ano inteiro."""
+    monkeypatch.chdir(tmp_path)
+    fire.Fire(_Cli(), command=["obter", "0011889", "--fim", "2005", "--out", "a.csv"])
+    df = pd.read_csv(tmp_path / "outputs" / "a.csv")
+    assert set(df["periodo_cod"]) == {"S3A200501", "S3A200502", "S3A200503"}
+
+
 def test_normalizar_dims() -> None:
     """Códigos lidos pelo Fire como números passam a texto."""
     assert _normalizar_dims(None) is None

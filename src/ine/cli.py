@@ -325,7 +325,8 @@ class _Cli:
             varcd (str): Código do indicador.
             dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
             inicio (str | None): Data mínima (ex. 2015-01-01).
-            fim (str | None): Data máxima (ex. 2019-12-01).
+            fim (str | None): Data máxima, inclusive (ex. 2019-12-01); um
+                ano ou mês cobre o período inteiro (2019 -> até 2019-12-31).
             out (str | None): Ficheiro de saída ``.csv``, ``.json`` ou
                 ``.parquet``; se None, devolve a tabela como texto.
             tidy (bool): Se True, usa o formato tidy comum (``date``, dimensões,
@@ -361,7 +362,8 @@ class _Cli:
             varcd (str): Código do indicador.
             dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
             inicio (str | None): Data mínima (ex. 2015-01-01).
-            fim (str | None): Data máxima (ex. 2019-12-01).
+            fim (str | None): Data máxima, inclusive (ex. 2019-12-01); um
+                ano ou mês cobre o período inteiro (2019 -> até 2019-12-31).
             tidy (bool): Se True, usa o formato tidy comum.
 
         Returns:
@@ -394,7 +396,8 @@ class _Cli:
             varcd (str): Código do indicador.
             dims (dict | None): Filtros por dimensão, ex. ``'{3: ["17", "20"]}'``.
             inicio (str | None): Data mínima (ex. 2015-01-01).
-            fim (str | None): Data máxima (ex. 2019-12-01).
+            fim (str | None): Data máxima, inclusive (ex. 2019-12-01); um
+                ano ou mês cobre o período inteiro (2019 -> até 2019-12-31).
             tidy (bool): Se True, usa o formato tidy comum (use sempre o mesmo
                 formato no mesmo ficheiro).
 
@@ -427,7 +430,8 @@ class _Cli:
             varcd (str): Código do indicador.
             dados (bool): Se True, obtém os dados e mostra as primeiras linhas.
             inicio (str | None): Data mínima (ex. 2015-01-01).
-            fim (str | None): Data máxima (ex. 2019-12-01).
+            fim (str | None): Data máxima, inclusive (ex. 2019-12-01); um
+                ano ou mês cobre o período inteiro (2019 -> até 2019-12-31).
 
         Returns:
             str: O resumo e, opcionalmente, o número de observações e a amostra.

@@ -9,6 +9,7 @@ Os testes principais não tocam na rede: simulam as respostas da API ao nível d
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -25,7 +26,7 @@ from ine import (
     sem_acentos,
     to_number,
 )
-from ine.client import _blocos, _como_lista, _juntar
+from ine.client import _blocos, _como_lista, _fim_do_periodo, _juntar
 
 # --------------------------------------------------------------------------- #
 # Dados de exemplo (formato real da API, em miniatura)
@@ -434,6 +435,60 @@ def test_obter_recorta_janela(cliente: INEClient) -> None:
 
     df2 = cliente.obter("0011889", fim="2005-01-31")
     assert df2["periodo_cod"].unique().tolist() == ["S3A200501"]
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("2005", "2005-12-31"),
+        (2005, "2005-12-31"),  # o Fire entrega --fim 2005 como int
+        ("2005-06", "2005-06-30"),
+        ("2005-6", "2005-06-30"),
+        ("2005-02", "2005-02-28"),
+        ("2005-Q2", "2005-06-30"),
+        ("2005Q4", "2005-12-31"),
+        ("2005-q1", "2005-03-31"),
+        ("2005-06-15", "2005-06-15"),
+        (date(2005, 6, 15), "2005-06-15"),
+    ],
+)
+def test_fim_do_periodo(valor: str | int | date, esperado: str) -> None:
+    """Um fim ao ano, trimestre ou mês vai até ao último dia; um dia fica igual."""
+    assert _fim_do_periodo(valor) == pd.Timestamp(esperado)
+
+
+@pytest.mark.parametrize(
+    ("fim", "esperados"),
+    [
+        ("2005", {"S3A200501", "S3A200502", "S3A200503"}),
+        ("2005-02", {"S3A200501", "S3A200502"}),
+        ("2005-Q1", {"S3A200501", "S3A200502", "S3A200503"}),
+        ("2005-02-15", {"S3A200501", "S3A200502"}),  # um dia: como antes
+        ("2004", set()),
+    ],
+)
+def test_obter_fim_cobre_o_periodo_inteiro(
+    cliente: INEClient, fim: str, esperados: set[str]
+) -> None:
+    """Um fim dado ao ano, trimestre ou mês inclui o período inteiro."""
+    _ligar(cliente, FakeAPI())
+    df = cliente.obter("0011889", fim=fim)
+    assert set(df["periodo_cod"].unique()) == esperados if esperados else df.empty
+
+
+def test_obter_fim_ano_com_dims_tempo(cliente: INEClient) -> None:
+    """Com dims[1], o recorte final do resultado também cobre o ano inteiro."""
+    _ligar(cliente, FakeAPI())
+    df = cliente.obter("0011889", dims={1: ["S3A200502", "S3A200503"]}, fim="2005")
+    assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
+
+
+def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
+    """Um inicio ao ano ou mês conta desde o primeiro dia (sem mudança)."""
+    _ligar(cliente, FakeAPI())
+    df = cliente.obter("0011889", inicio="2005-02")
+    assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
+    assert len(cliente.obter("0011889", inicio="2005")["periodo_cod"].unique()) == 3
 
 
 def test_obter_confidencial(cliente: INEClient) -> None:

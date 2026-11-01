@@ -77,6 +77,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   literal, so `--dims '{2: 0101}'` reached the client as raw text and failed
   with `AttributeError`; `{3: 00}` became `0`. Bare numbers with a leading zero
   in `--dims` are now kept as text, and `varcd` is passed on exactly as typed.
+- `fim` given as a year, quarter or month now covers the whole period, through
+  its last day. **Behaviour change:** `fim="2005"` (or `ine obter ... --fim
+  2005`) used to keep only January 2005, because the end was read as
+  2005-01-01; it now keeps all of 2005. Likewise `fim="2005-06"` and
+  `fim="2005-Q2"` now run through 2005-06-30. `inicio` (the first day of its
+  period) and day-precision bounds such as `fim="2005-06-15"` are unchanged.
 
 ## [0.1.0] - 2026-09-25
 

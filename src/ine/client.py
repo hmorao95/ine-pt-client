@@ -85,6 +85,9 @@ _CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
 _CODIGO_AAAAMM_RE = re.compile(r"(\d{4})(\d{2})(?!\d)")  # ex. S3A200501 -> 2005,01
 _TRIMESTRE_RE = re.compile(r"(\d)\s*\.?\s*(?:º|o)?\s*trimestre")
 _ANO_RE = re.compile(r"(\d{4})")
+# Limite dado só ao ano, trimestre ou mês: AAAA, AAAA-Qn/AAAAQn (como no
+# pandas) ou AAAA-MM. Ver ``_fim_do_periodo``.
+_LIMITE_PERIODO_RE = re.compile(r"^\d{4}(?:-?[Qq][1-4]|-\d{1,2})?$")
 
 _MESES = {
     "janeiro": 1,
@@ -177,6 +180,30 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     if ano:
         return pd.Timestamp(year=int(ano.group(1)), month=1, day=1)
     return pd.NaT
+
+
+def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
+    """Converte o limite ``fim`` no último dia do período que indica (inclusive).
+
+    Um limite é um período e os dois extremos são inclusivos: ``fim`` dado ao
+    ano, trimestre ou mês cobre o período inteiro, até ao seu último dia
+    (``2005`` -> 2005-12-31, ``2005-Q2``/``2005Q2`` -> 2005-06-30,
+    ``2005-06`` -> 2005-06-30). Um dia (ou ``date``) é esse dia, como antes.
+    Aceita também o inteiro que o Fire produz de ``--fim 2005``. O ``inicio``
+    não precisa disto: ``pd.Timestamp`` já dá o primeiro dia do período.
+
+    Args:
+        valor: Limite final: ano, trimestre, mês, dia ou ``date``.
+
+    Returns:
+        pd.Timestamp: O último dia do período (à meia-noite, como as datas de
+            ``periodo``), ou ``pd.Timestamp(valor)`` para um dia.
+    """
+    texto = str(valor).strip()
+    if _LIMITE_PERIODO_RE.match(texto):
+        # Period("2005").end_time é 2005-12-31 23:59:59.999...: fica o dia.
+        return pd.Period(texto).end_time.normalize()
+    return pd.Timestamp(valor)
 
 
 def to_number(serie: pd.Series) -> pd.Series:
@@ -604,8 +631,12 @@ class INEClient:
             dims: Filtros por dimensão: número da dimensão -> código ou lista de
                 códigos. A dimensão 1 (tempo), se dada, fixa os períodos a obter;
                 as restantes filtram o pedido no servidor. Se None, obtém tudo.
-            inicio: Data mínima (inclusive) para recortar os períodos; opcional.
-            fim: Data máxima (inclusive); opcional.
+            inicio: Data mínima (inclusive) para recortar os períodos; um ano,
+                trimestre ou mês conta desde o primeiro dia (``2005`` ->
+                2005-01-01); opcional.
+            fim: Data máxima (inclusive); um ano, trimestre ou mês cobre o
+                período inteiro, até ao último dia (``2005`` -> 2005-12-31,
+                ``2005-06`` -> 2005-06-30); opcional.
             metadados: Metainformação já lida; opcional (evita novo pedido).
             lang: Idioma; se None, usa o do cliente.
             tam_bloco: Períodos por pedido; se None, usa o do cliente.
@@ -674,7 +705,7 @@ class INEClient:
                 ini = pd.Timestamp(inicio)
                 periodos = [c.codigo for c in cats if c.data >= ini]
             if fim is not None:
-                f = pd.Timestamp(fim)
+                f = _fim_do_periodo(fim)
                 periodos = [
                     p for p in periodos if parse_periodo(p, ord_por_cod.get(p)) <= f
                 ]
@@ -705,7 +736,7 @@ class INEClient:
             if inicio is not None:
                 df = df[df["periodo"] >= pd.Timestamp(inicio)]
             if fim is not None:
-                df = df[df["periodo"] <= pd.Timestamp(fim)]
+                df = df[df["periodo"] <= _fim_do_periodo(fim)]
             df = df.reset_index(drop=True)
         logger.info(
             "varcd=%s: obtidas %d linhas (%d período(s)) em %d pedido(s)",
