@@ -233,13 +233,23 @@ the CLI already printed), `warning` (quiet) or `error`. When a command fails, th
 short error is printed as before and the full traceback goes to the log (visible
 with `--log-level debug`, always kept in `--log-file`).
 
+## Documentation
+
+A [Sphinx](https://www.sphinx-doc.org/) site (installation, usage, glossary,
+API reference and changelog) lives in `docs/`. Build it locally with
+`uv run --group docs sphinx-build docs docs/_build/html`, then open
+`docs/_build/html/index.html`. CI builds it on every push and pull request
+(warnings are errors) and keeps the HTML as a downloadable `docs-html`
+artifact of the run; it is not deployed.
+
 ## Development
 
 See [AGENTS.md](AGENTS.md) for the quality gate (ruff, codespell, deptry,
-interrogate, strict mypy, ty and pytest), which CI runs on every push. The tests
-replace `INEClient._get` with a fake API that serves JSON in the real
-`pindica` / `pindicaMeta` format, so they never call the API. One optional test,
-marked `live`, runs against the real API and is excluded by default:
+interrogate, strict mypy, ty, pytest and the docs build), which CI runs on
+every push. The tests replace `INEClient._get` with a fake API that serves JSON
+in the real `pindica` / `pindicaMeta` format, so they never call the API. One
+optional test, marked `live`, runs against the real API and is excluded by
+default:
 
 ```bash
 uv run pytest -m live

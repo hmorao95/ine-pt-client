@@ -1,0 +1,176 @@
+# Usage
+
+## Metadata, then data
+
+Read an indicator's metadata with {py:meth}`~ine.INEClient.metadados`, list its
+time periods with {py:meth}`~ine.INEClient.periodos`, then download the series
+with {py:meth}`~ine.INEClient.obter`.
+
+```python
+from ine import INEClient
+
+cliente = INEClient()  # lang="PT" by default; "EN" also works
+
+md = cliente.metadados("0011889")  # name, frequency, dimensions
+print(md.nome, md.periodicidade, md.unidade)
+for d in md.dimensoes:
+    print(d.num, d.descricao, len(d.categorias))
+
+periodos = cliente.periodos("0011889", md)  # time categories, in chronological order
+
+# Tidy series, filtered on dimension 3 (CAE) and clipped to a window:
+df = cliente.obter(
+    "0011889",
+    dims={3: ["17", "20"]},
+    inicio="2015-01-01",
+    fim="2019-12-31",
+    metadados=md,  # optional: saves a metadata request
+)
+```
+
+`0011889` is the industrial production index by CAE Rev. 3 division (base
+2021, monthly).
+
+`obter` returns one row per period and dimension combination, with columns:
+
+| Column | Content |
+|---|---|
+| `varcd`, `indicador` | Indicator code and name |
+| `periodo_cod` | Period code, e.g. `S3A201501` |
+| `periodo` | Period start date (`pd.Timestamp`) |
+| `periodo_label` | Period label, e.g. `Janeiro de 2015` |
+| `geocod`, `geodsg` | Geography code and name |
+| `dim_N`, `dim_N_t` | Code and label of every other dimension |
+| `sinal_conv`, `sinal_conv_desc` | Convention sign and its meaning, when present |
+| `valor` | Numeric value (`NaN` for confidential cells) |
+
+`dims` maps a dimension number to one code or a list of codes. Dimension 1 is
+always time: if you pass `dims={1: [...]}` those periods are fetched as given;
+otherwise all periods from the metadata are used, clipped to `inicio`/`fim`.
+The other dimensions are filtered on the server.
+
+Lower-level helpers are also exported: {py:meth}`~ine.INEClient.obter_bruto`
+(one raw request), {py:func}`~ine.parse_periodo` (INE period code or label to a
+date) and {py:func}`~ine.to_number` (text to number, accepting European
+notation such as `1.234,5`).
+
+## Tidy output
+
+Pass `tidy=True` to get the long shape shared by all of the author's API
+wrappers, so INE series can be stacked with other sources. The default output
+above is unchanged.
+
+```python
+df = cliente.obter("0011889", dims={3: ["17", "20"]}, tidy=True)
+```
+
+| Column | Content |
+|---|---|
+| `date` | Period start, `datetime64[ns]` (year → 1 Jan, quarter → first month, month → 1st) |
+| `indicator` | Indicator code (`varcd`) |
+| `geo` | Geography code (`geocod`), when the indicator has one |
+| `dim_N` | Code of every other dimension (string) |
+| `value` | `float64` (`NaN` for confidential cells) |
+| `unit` | Unit of measure from the metadata (`<NA>` when absent) |
+
+These column names are in English (unlike the default output) so they line up
+with the other wrappers. Labels and convention signs are dropped; rows are
+sorted by the dimension columns, then `date`.
+
+## Polars
+
+`as_polars=True` returns a [polars](https://pola.rs/) DataFrame (also with
+`tidy=True`). polars is an optional extra: see {doc}`installation`.
+
+## Incremental updates
+
+{py:meth}`~ine.INEClient.update_csv` keeps a CSV current: the first run writes
+the whole series; later runs fetch it again, upsert on the row key (indicator,
+period code and dimension codes; in tidy shape the dimensions and `date`),
+overwrite values INE has revised, append new periods and keep older history. It
+returns only the new or revised rows (empty, with the file untouched, when
+nothing changed). {py:meth}`~ine.INEClient.new_observations` is the file-free
+version: it takes a DataFrame or a CSV path and returns what is missing from it.
+
+```python
+novas = cliente.update_csv("ipi.csv", "0011889", dims={3: ["17", "20"]})
+delta = cliente.new_observations(df_antigo, "0011889", include_revisions=True)
+```
+
+Use the same shape (`tidy` or not) for a given file.
+
+## Parquet
+
+```python
+cliente.to_parquet("ipi.parquet", "0011889", inicio="2015-01-01", tidy=True)
+```
+
+`pyarrow` is a runtime dependency. On the command line, `obter --out x.parquet`
+works as well.
+
+## Retries and caching
+
+The client keeps one HTTP session that forces UTF-8 on responses (the API does
+not always declare it) and retries transient errors (429, 5xx) with exponential
+backoff. It keeps no cache: incremental caching is the caller's job (see
+{py:meth}`~ine.INEClient.update_csv`).
+
+## Logging
+
+The library logs to the `ine` logger and stays silent until you attach a
+handler. Each request (endpoint, parameters, HTTP status and elapsed time), each
+batch of periods and each pause between requests go out at `DEBUG`; one summary
+line per series fetched goes out at `INFO`. Log messages are in Portuguese, like
+the rest of the CLI output. The API is public, so there is no key to hide.
+
+```python
+import logging
+
+logging.basicConfig(format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("ine").setLevel(logging.INFO)
+```
+
+On the command line, two flags work with any subcommand (before or after it):
+
+```bash
+# Colored log lines on stderr; stdout keeps only the command's output
+uv run ine obter 0011889 --inicio 2015-01-01 --log-level debug
+
+# Also append a full DEBUG log with timestamps (bare names go to outputs/)
+uv run ine obter 0011889 --out ipi.csv --log-file ine.log
+```
+
+`--log-level` takes `debug`, `info` (the default, which keeps the progress lines
+the CLI already printed), `warning` (quiet) or `error`. When a command fails, the
+short error is printed and the full traceback goes to the log (visible with
+`--log-level debug`, always kept in `--log-file`).
+
+## Command line
+
+The `ine` command is generated with
+[python-fire](https://github.com/google/python-fire); each subcommand mirrors a
+client method:
+
+```bash
+uv run ine metadados 0011889                     # dimensions, categories, frequency
+uv run ine periodos 0011889                      # time periods, in chronological order
+uv run ine titulo 0011889                        # indicator name
+uv run ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
+uv run ine obter 0011889 --inicio 2015-01-01 --out ipi.csv   # or .json
+uv run ine inspecionar 0011889 --dados --inicio 2015-01-01   # metadata plus a data sample
+uv run ine obter 0011889 --tidy --out ipi.parquet             # tidy shape; .csv, .json or .parquet
+uv run ine update-csv ipi.csv 0011889 --dims '{3: ["17"]}'   # incremental update
+uv run ine to-parquet ipi.parquet 0011889 --tidy
+uv run ine metadados 0011889 --lang EN
+uv run ine --help
+```
+
+A bare output filename is written under `outputs/`. `python -m ine ...` works
+too.
+
+Codes keep their leading zeros: `varcd` is passed on exactly as typed, and a
+bare number with a leading zero in `--dims` stays text, so
+`--dims '{3: [01, 02]}'` filters on the codes `01` and `02`.
+
+The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
+[--fim ...] [--lang ...]`, still works: it runs `inspecionar`.

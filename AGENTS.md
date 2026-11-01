@@ -26,6 +26,10 @@ Layout:
   `__init__.py` re-exports the public API; `__main__.py` enables `python -m ine`.
 - `tests/`: network-mocked pytest suite, plus one test marked `live`.
 - `examples/`: runnable scripts (not part of the package).
+- `docs/`: the Sphinx documentation site (MyST Markdown pages in English, an
+  autodoc API reference that renders the Portuguese docstrings as they are).
+  CI builds it (`.github/workflows/docs.yml`) and keeps the HTML as a run
+  artifact; it is not deployed.
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 ## Setup
@@ -52,12 +56,13 @@ CI runs exactly these; run them locally first:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run codespell src tests README.md CHANGELOG.md
+uv run codespell src tests docs README.md CHANGELOG.md
 uv run deptry src
 uv run interrogate -c pyproject.toml src tests         # docstring coverage >= 95%
 uv run mypy                                             # strict
 uv run ty check
 uv run pytest                                           # also checks pyproject == CITATION == README
+uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html   # docs build, warnings are errors
 ```
 
 `uv run pytest -m live` runs one smoke test against the real API; CI does not.
@@ -96,7 +101,8 @@ Portuguese words that codespell mistakes for English typos go in
 ## Dependencies
 
 - Add runtime deps with `uv add <pkg>`; dev and typing deps go in the `dev` /
-  `typing` groups in `pyproject.toml`.
+  `typing` groups in `pyproject.toml`. Sphinx, the PyData theme and MyST live
+  in the `docs` group (not installed by default: `uv sync --group docs`).
 
 ## Git and releases
 

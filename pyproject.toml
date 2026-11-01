@@ -57,6 +57,11 @@ typing = [
     "types-requests>=2.31",
     "ty>=0.0.1a1",
 ]
+docs = [
+    "sphinx>=7.3",
+    "pydata-sphinx-theme>=0.15",
+    "myst-parser>=3.0",
+]
 
 [tool.uv]
 default-groups = ["dev", "typing"]
@@ -80,7 +85,7 @@ DEP002 = ["pyarrow"]
 # codespell
 # --------------------------------------------------------------------------- #
 [tool.codespell]
-skip = "*.lock,.git,.venv,*.csv,*.xlsx"
+skip = "*.lock,.git,.venv,*.csv,*.xlsx,_build"
 # Identifiers, docstrings and output follow INE's Portuguese naming. These are
 # correct Portuguese words (and the acronym INE) that codespell mistakes for
 # English typos.
@@ -106,6 +111,9 @@ target-version = "py310"
 src = ["src", "tests"]
 line-length = 88
 indent-width = 4
+# The Sphinx config is boilerplate with its own conventions; keep it out of the
+# lint/format surface (docstring coverage and typing gates ignore it too).
+extend-exclude = ["docs"]
 
 [tool.ruff.format]
 quote-style = "double"
