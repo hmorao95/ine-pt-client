@@ -266,7 +266,7 @@ by CAE division.
 
 If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *ine-pt-api* (version 0.3.1). https://github.com/hmorao95/ine-pt-api
+> Morão, H. (2026). *ine-pt-api* (version 0.3.2). https://github.com/hmorao95/ine-pt-api
 
 ## License
 

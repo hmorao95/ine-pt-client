@@ -7,23 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-04
+
 ### Fixed
 
-- wrapkit is now pinned at v0.2.4 (was v0.2.1). Incremental updates keep
-  codes such as `"NA"` as text when they read back the stored CSV (they
-  were read as missing, so those rows turned into duplicates), and no
-  longer crash when a compared column goes between missing and a value. A
-  cache entry left half-written by a crash is re-fetched instead of raising.
-  A zero-byte stored CSV now counts as no prior extract.
 - `obter(lang="EN")` on a client built with another language (the default
   is PT) read the metadata in the client's language but the data in EN. The
   period labels then matched no period, so every row got an empty
   `periodo_cod`, every month was dated 1 January of its year and, in the
   tidy format, the keys collided. The metadata is now read in the same language as the data.
-- wrapkit is now pinned at v0.2.5 (was v0.2.4). Incremental updates match
-  a numeric key whether it reads `110` or `110.0` (a key column turns
-  float when a fetch has a gap in it), so a revised row replaces the
-  stored one instead of being added next to it.
 - `obter` asks for several periods per request and, if the API answers with
   a single period, falls back to one request per period. When only the
   last period of the first block had data, that one answer was taken as a
@@ -40,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the text `nan` or `<NA>` (pandas reads all three as missing). Files
   that already hold the duplicates keep them until the next update that
   changes something, which drops them.
+- wrapkit is now pinned at v0.2.6 (was v0.2.1), which brings these fixes:
+  - A numeric key matches whether it reads `110` or `110.0`, so a revised row
+    replaces the stored one instead of being added next to it.
 
 ## [0.3.1] - 2026-11-03
 
@@ -185,7 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...v0.2.0

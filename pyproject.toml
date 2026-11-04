@@ -1,6 +1,6 @@
 [project]
 name = "ine-pt-api"
-version = "0.3.1"
+version = "0.3.2"
 description = "A typed Python client for the Statistics Portugal (INE) JSON indicator API."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,7 @@ dependencies = [
     "requests>=2.31.0",
     "urllib3>=1.26",
     "pandas>=2.2.2",
-    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.5",
+    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.6",
     "pyarrow>=15.0",
 ]
 
