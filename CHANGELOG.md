@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer crash when a compared column goes between missing and a value. A
   cache entry left half-written by a crash is re-fetched instead of raising.
   A zero-byte stored CSV now counts as no prior extract.
+- `obter(lang="EN")` on a client built with another language (the default
+  is PT) read the metadata in the client's language but the data in EN. The
+  period labels then matched no period, so every row got an empty
+  `periodo_cod`, every month was dated 1 January of its year and, in the
+  tidy format, the keys collided. The metadata is now read in the same language as the data.
 
 ## [0.3.1] - 2026-11-03
 

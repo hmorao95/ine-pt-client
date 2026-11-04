@@ -408,6 +408,48 @@ def test_obter_modo_lento(cliente: INEClient) -> None:
     assert len(fake.chamadas) == 3
 
 
+_ROTULO_EN = {
+    "Janeiro de 2005": "January 2005",
+    "Fevereiro de 2005": "February 2005",
+    "Março de 2005": "March 2005",
+}
+
+
+class FakeAPIBilingue(FakeAPI):
+    """Como ``FakeAPI``, mas com os rótulos dos períodos em inglês se lang=EN."""
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde como ``FakeAPI`` e traduz os rótulos se ``lang`` for EN."""
+        texto = super().get(url, params)
+        if params.get("lang") != "EN":
+            return texto
+        for pt, en in _ROTULO_EN.items():
+            texto = texto.replace(pt, en)
+        return texto
+
+
+def test_obter_lang_por_chamada_le_metadados_no_mesmo_idioma(
+    cliente: INEClient,
+) -> None:
+    """Num cliente PT, obter(lang='EN') liga os rótulos EN às datas certas."""
+    _ligar(cliente, FakeAPIBilingue())
+    assert cliente.lang == "PT"
+    df = cliente.obter("0011889", lang="EN")
+    assert len(df) == 6
+    assert sorted(df["periodo_cod"].unique()) == COD_ORDENADO
+    assert sorted(df["periodo"].unique()) == [
+        pd.Timestamp("2005-01-01"),
+        pd.Timestamp("2005-02-01"),
+        pd.Timestamp("2005-03-01"),
+    ]
+    linha = df[(df.periodo_cod == "S3A200502") & (df.dim_3 == "17")].iloc[0]
+    assert linha["periodo_label"] == "February 2005"
+    assert linha["valor"] == pytest.approx(86.02)
+    # No formato tidy, cada (setor, data) aparece uma só vez.
+    tidy = cliente.obter("0011889", lang="EN", tidy=True)
+    assert not tidy.duplicated(subset=["dim_3", "date"]).any()
+
+
 def test_obter_filtra_dimensao(cliente: INEClient) -> None:
     """O filtro de uma dimensão não temporal é enviado ao servidor."""
     fake = FakeAPI()

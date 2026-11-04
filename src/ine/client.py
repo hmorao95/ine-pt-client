@@ -687,7 +687,9 @@ class INEClient:
         """
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
-        md = metadados or self.metadados(varcd)
+        # A metainformação vem no mesmo idioma dos dados: os rótulos dos
+        # períodos ('Janeiro de 2005' / 'January 2005') ligam-se por texto.
+        md = metadados or self.metadados(varcd, lang=lang)
         dims = dict(dims or {})
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
