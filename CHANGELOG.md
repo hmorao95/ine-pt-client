@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-03
+
+### Changed
+
+- `.gitignore` now also ignores LaTeX build files (`*.aux`, `*.log`,
+  `*.synctex.gz`, `*.fdb_latexmk` and the like) and Jupyter checkpoints
+  (`.ipynb_checkpoints/`). No change to the package.
+
 ## [0.3.0] - 2026-11-03
 
 ### Changed
@@ -143,7 +151,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hmorao95/ine-pt-api/releases/tag/v0.1.0
