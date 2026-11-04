@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   period labels then matched no period, so every row got an empty
   `periodo_cod`, every month was dated 1 January of its year and, in the
   tidy format, the keys collided. The metadata is now read in the same language as the data.
+- wrapkit is now pinned at v0.2.5 (was v0.2.4). Incremental updates match
+  a numeric key whether it reads `110` or `110.0` (a key column turns
+  float when a fetch has a gap in it), so a revised row replaces the
+  stored one instead of being added next to it.
 
 ## [0.3.1] - 2026-11-03
 
