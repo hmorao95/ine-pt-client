@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import fire
 import pandas as pd
 import polars as pl
 import pytest
 
-from ine import INEClient
+from ine import META_URL, INEClient
 from ine.cli import _Cli, main
 from ine.client import _ler_existente
 from tests import test_client
@@ -182,6 +182,37 @@ def test_update_csv_confidencial_e_idempotente(tmp_path: Path) -> None:
     # Quando o INE publica o valor, a linha conta como revista.
     _ligar(c, FakeAPI())
     assert len(c.update_csv(csv, "0011889")) == 3
+
+
+class FakeAPISemGeo(FakeAPI):
+    """Como ``FakeAPI``, mas as linhas do setor 20 vêm sem ``geocod``."""
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde como ``FakeAPI``, sem a geografia do setor 20."""
+        txt = super().get(url, params)
+        if url == META_URL:
+            return txt
+        node = json.loads(txt)
+        for registos in node[0]["Dados"].values():
+            for r in registos:
+                if r["dim_3"] == "20":
+                    del r["geocod"]
+        return json.dumps(node, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_dimensao_em_falta_idempotente(tmp_path: Path, tidy: bool) -> None:
+    """Uma dimensão em falta tem a mesma chave no CSV e na extração fresca."""
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPISemGeo())
+    csv = tmp_path / "semgeo.csv"
+    c.update_csv(csv, "0011889", fim="2005-02-28", tidy=tidy)
+    # Março entra sem repetir janeiro e fevereiro; depois nada muda.
+    assert len(c.update_csv(csv, "0011889", tidy=tidy)) == 2
+    assert len(pd.read_csv(csv)) == 6
+    antes = csv.read_bytes()
+    assert c.update_csv(csv, "0011889", tidy=tidy).empty
+    assert csv.read_bytes() == antes
 
 
 def test_new_observations(cliente: INEClient, tmp_path: Path) -> None:

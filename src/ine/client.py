@@ -51,6 +51,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from wrapkit.frames import as_polars, empty_tidy, tidy_frame
+from wrapkit.incremental import key_strings
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
 
@@ -700,6 +701,7 @@ class INEClient:
         # Períodos a obter: os dados por dims[1], ou todos os da metainformação.
         cats = md.dim_tempo.categorias if md.dim_tempo else []
         ord_por_cod = {c.codigo: c.ordem for c in cats}
+        rotulo_por_cod = {c.codigo: c.descricao for c in cats}
         if 1 in dims:
             periodos = [str(c) for c in _como_lista(dims[1])]
         else:
@@ -728,7 +730,9 @@ class INEClient:
                 bloco[0],
                 bloco[-1],
             )
-            for node in self._pedir_blocos(varcd, lang, bloco, filtros_fixos, i):
+            for node in self._pedir_blocos(
+                varcd, lang, bloco, filtros_fixos, i, rotulo_por_cod
+            ):
                 pedidos += 1
                 frames.append(self._tidy(node, md))
 
@@ -757,12 +761,22 @@ class INEClient:
         bloco: list[str],
         filtros_fixos: dict[str, str],
         indice_bloco: int,
+        rotulo_por_cod: Mapping[str, str],
     ) -> Iterator[dict[str, Any]]:
         """Pede um bloco de períodos, adaptando-se ao modo aceite pela API.
 
         No primeiro bloco deteta se a API devolve vários períodos por pedido
         (Dim1 por vírgula). Se não, passa a pedir período a período. O modo
         detetado guarda-se em ``self._modo_multi`` durante a chamada a ``obter``.
+
+        Args:
+            varcd: Código do indicador.
+            lang: Idioma dos pedidos.
+            bloco: Códigos dos períodos do bloco.
+            filtros_fixos: Filtros das outras dimensões (``Dim2``, ...).
+            indice_bloco: Posição do bloco na série (0 = o primeiro).
+            rotulo_por_cod: Rótulo de cada período na metainformação, para
+                saber que período veio no pedido de teste.
 
         Yields:
             dict: Nós de dados de cada pedido feito para o bloco.
@@ -775,8 +789,17 @@ class INEClient:
             node = self.obter_bruto(
                 varcd, lang=lang, Dim1=_juntar(bloco), **filtros_fixos
             )
-            n = len(node.get("Dados") or {})
-            self._modo_multi = n > 1
+            recebidos = set(node.get("Dados") or {})
+            primeiro = rotulo_por_cod.get(bloco[0])
+            # Sem suporte a vários períodos a API só devolve o primeiro pedido.
+            # Um único período que não seja esse (ex. só o último tem dados)
+            # mostra que a lista foi lida; pedir os restantes um a um duplicaria
+            # as linhas desse período.
+            self._modo_multi = len(recebidos) > 1 or (
+                len(recebidos) == 1
+                and primeiro is not None
+                and primeiro not in recebidos
+            )
             logger.info(
                 "     vários períodos por pedido: %s",
                 "sim" if self._modo_multi else "não (mais lento)",
@@ -1173,11 +1196,14 @@ def _chave_em_texto(df: pd.DataFrame, chave: list[str]) -> pd.DataFrame:
         pd.DataFrame: Uma cópia com a chave normalizada.
     """
     out = df.copy()
-    for c in chave:
-        if c == _TIDY_DATA:
-            out[c] = pd.to_datetime(out[c]).astype("datetime64[ns]")
-        else:
-            out[c] = out[c].astype(str)
+    texto = [c for c in chave if c != _TIDY_DATA]
+    if _TIDY_DATA in chave:
+        out[_TIDY_DATA] = pd.to_datetime(out[_TIDY_DATA]).astype("datetime64[ns]")
+    if texto:
+        # O wrapkit dá a mesma forma a um valor em falta (""), seja NaN (CSV,
+        # formato de sempre) ou <NA> (formato tidy): astype(str) dava "nan" e
+        # "<NA>", e as linhas repetiam-se a cada atualização.
+        out[texto] = key_strings(out, texto, date_cols=())
     return out
 
 

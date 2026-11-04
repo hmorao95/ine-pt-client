@@ -24,6 +24,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a numeric key whether it reads `110` or `110.0` (a key column turns
   float when a fetch has a gap in it), so a revised row replaces the
   stored one instead of being added next to it.
+- `obter` asks for several periods per request and, if the API answers with
+  a single period, falls back to one request per period. When only the
+  last period of the first block had data, that one answer was taken as a
+  sign of the period-by-period mode, so the remaining periods were asked
+  again one by one and that period's rows came out twice. A single period
+  other than the first one asked for now counts as the API reading the
+  whole list.
+- `update_csv(tidy=True)` and `new_observations(tidy=True)` wrote a missing
+  dimension (for example a row without `geocod`) into the key as `<NA>`
+  when it came from the API but as `nan` when it was read back from the
+  CSV. Those rows never matched, so every unchanged rerun appended them
+  again. A missing key value is now compared as empty on both sides. When
+  a file is next rewritten, such keys are stored as empty fields instead
+  of the text `nan` or `<NA>` (pandas reads all three as missing). Files
+  that already hold the duplicates keep them until the next update that
+  changes something, which drops them.
 
 ## [0.3.1] - 2026-11-03
 

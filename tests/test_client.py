@@ -408,6 +408,32 @@ def test_obter_modo_lento(cliente: INEClient) -> None:
     assert len(fake.chamadas) == 3
 
 
+class FakeAPISoUltimo(FakeAPI):
+    """Como ``FakeAPI`` (vários períodos por pedido), mas só março tem dados."""
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde como ``FakeAPI``, sem os períodos anteriores a março."""
+        txt = super().get(url, params)
+        if url == META_URL:
+            return txt
+        node = json.loads(txt)
+        node[0]["Dados"] = {
+            k: v for k, v in node[0]["Dados"].items() if k == "Março de 2005"
+        }
+        return json.dumps(node, ensure_ascii=False)
+
+
+def test_obter_so_ultimo_periodo_com_dados_nao_duplica(cliente: INEClient) -> None:
+    """Um só período no teste, mas não o primeiro: a API leu a lista inteira."""
+    fake = FakeAPISoUltimo()
+    _ligar(cliente, fake)
+    df = cliente.obter("0011889")
+    # Março, 2 setores, sem linhas repetidas e sem pedidos período a período.
+    assert len(df) == 2
+    assert df["periodo_cod"].tolist() == ["S3A200503"] * 2
+    assert len(fake.chamadas) == 1
+
+
 _ROTULO_EN = {
     "Janeiro de 2005": "January 2005",
     "Fevereiro de 2005": "February 2005",
