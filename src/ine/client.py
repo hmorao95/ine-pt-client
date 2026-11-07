@@ -90,6 +90,9 @@ _ANO_RE = re.compile(r"(\d{4})")
 # Limite dado só ao ano, trimestre ou mês: AAAA, AAAA-Qn/AAAAQn (como no
 # pandas) ou AAAA-MM. Ver ``_fim_do_periodo``.
 _LIMITE_PERIODO_RE = re.compile(r"^\d{4}(?:-?[Qq][1-4]|-\d{1,2})?$")
+# Limite dado ao mês em seis algarismos (AAAAMM, ex. 200502), que o
+# ``pd.Timestamp`` leria como AAMMDD (2020-05-02). Ver ``_inicio_do_periodo``.
+_LIMITE_AAAAMM_RE = re.compile(r"^(\d{4})(\d{2})$")
 
 _MESES = {
     "janeiro": 1,
@@ -184,15 +187,34 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     return pd.NaT
 
 
+def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
+    """Converte o limite ``inicio`` no primeiro dia do período que indica.
+
+    É ``pd.Timestamp(valor)``, exceto para um mês em seis algarismos
+    (``200502`` ou o inteiro que o Fire produz de ``--inicio 200502``), que o
+    pandas leria como AAMMDD: aqui conta como 2005-02-01.
+
+    Args:
+        valor: Limite de início: ano, trimestre, mês, dia ou ``date``.
+
+    Returns:
+        pd.Timestamp: O primeiro dia do período (à meia-noite).
+    """
+    m = _LIMITE_AAAAMM_RE.match(str(valor).strip())
+    if m:
+        return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
+    return pd.Timestamp(valor)
+
+
 def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
     """Converte o limite ``fim`` no último dia do período que indica (inclusive).
 
     Um limite é um período e os dois extremos são inclusivos: ``fim`` dado ao
     ano, trimestre ou mês cobre o período inteiro, até ao seu último dia
     (``2005`` -> 2005-12-31, ``2005-Q2``/``2005Q2`` -> 2005-06-30,
-    ``2005-06`` -> 2005-06-30). Um dia (ou ``date``) é esse dia, como antes.
-    Aceita também o inteiro que o Fire produz de ``--fim 2005``. O ``inicio``
-    não precisa disto: ``pd.Timestamp`` já dá o primeiro dia do período.
+    ``2005-06``/``200506`` -> 2005-06-30). Um dia (ou ``date``) é esse dia,
+    como antes. Aceita também o inteiro que o Fire produz de ``--fim 2005``.
+    O ``inicio`` usa :func:`_inicio_do_periodo` (o primeiro dia do período).
 
     Args:
         valor: Limite final: ano, trimestre, mês, dia ou ``date``.
@@ -202,6 +224,10 @@ def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
             ``periodo``), ou ``pd.Timestamp(valor)`` para um dia.
     """
     texto = str(valor).strip()
+    m = _LIMITE_AAAAMM_RE.match(texto)
+    if m:
+        # AAAAMM é um mês, não AAMMDD.
+        texto = f"{m.group(1)}-{m.group(2)}"
     if _LIMITE_PERIODO_RE.match(texto):
         # Period("2005").end_time é 2005-12-31 23:59:59.999...: fica o dia.
         return pd.Period(texto).end_time.normalize()
@@ -707,7 +733,7 @@ class INEClient:
         else:
             periodos = [c.codigo for c in cats]
             if inicio is not None:
-                ini = pd.Timestamp(inicio)
+                ini = _inicio_do_periodo(inicio)
                 periodos = [c.codigo for c in cats if c.data >= ini]
             if fim is not None:
                 f = _fim_do_periodo(fim)
@@ -741,7 +767,7 @@ class INEClient:
             df = pd.concat(frames, ignore_index=True)
             # Recorta a janela também no resultado (o modo dims[1] não a aplicou).
             if inicio is not None:
-                df = df[df["periodo"] >= pd.Timestamp(inicio)]
+                df = df[df["periodo"] >= _inicio_do_periodo(inicio)]
             if fim is not None:
                 df = df[df["periodo"] <= _fim_do_periodo(fim)]
             df = df.reset_index(drop=True)
@@ -889,7 +915,8 @@ class INEClient:
     def update_csv(self, path: str | Path, varcd: str, **kwargs: Any) -> pd.DataFrame:
         """Atualiza um CSV de forma incremental, com as linhas novas e revistas.
 
-        Na primeira vez (o ficheiro ainda não existe) escreve a série toda. Nas
+        Na primeira vez (o ficheiro ainda não existe) escreve a série toda; se
+        o pedido não trouxer dados, não cria o ficheiro. Nas
         seguintes lê o que já está guardado, obtém a série atual e faz *upsert*
         na chave da linha (todas as colunas que não são valor, unidade, sinal de
         convenção, rótulo ou data derivada; no formato tidy, as dimensões e
@@ -912,6 +939,10 @@ class INEClient:
 
         # Primeira vez: nada em disco, escreve-se a extração inteira.
         if not destino.exists():
+            if fresco.columns.empty:
+                # Sem dados nem colunas: um CSV vazio não se podia reler depois.
+                logger.warning("Sem dados: %s não foi criado", destino)
+                return fresco
             fresco.to_csv(destino, index=False)
             logger.info("Criado %s com %d linhas", destino, len(fresco))
             return fresco
@@ -1142,6 +1173,8 @@ def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
 
 # Colunas que são medidas (comparadas para detetar revisões), não chave.
 _COLUNAS_VALOR = ("valor", "sinal_conv", "sinal_conv_desc", _TIDY_VALOR, _TIDY_UNIDADE)
+# As medidas numéricas; as outras (sinais de convenção, unidade) são texto.
+_COLUNAS_NUMERICAS = frozenset({"valor", _TIDY_VALOR})
 # Colunas derivadas da chave (data e rótulos): nem chave, nem comparadas.
 _COLUNAS_DERIVADAS = frozenset({"periodo", "indicador", "periodo_label", "geodsg"})
 # Colunas temporais da chave: vão para o fim da ordenação.
@@ -1222,38 +1255,52 @@ def _ler_existente(
 
     Returns:
         pd.DataFrame: Uma cópia comparável; vazia (com as colunas de ``fresco``)
-            se o ficheiro não existir.
+            se não houver extração anterior: o ficheiro não existe ou não tem
+            colunas (um CSV vazio, como as versões antigas escreviam quando o
+            primeiro pedido não trazia dados).
     """
     if isinstance(existing, (str, Path)):
         caminho = Path(existing)
         if not caminho.exists():
             return fresco.iloc[0:0].copy()
-        df = pd.read_csv(caminho, dtype=dict.fromkeys(chave, str))
+        try:
+            df = pd.read_csv(caminho, dtype=dict.fromkeys(chave, str))
+        except pd.errors.EmptyDataError:
+            return fresco.iloc[0:0].copy()
     else:
         df = existing.copy()
+    if df.columns.empty:
+        return fresco.iloc[0:0].copy()
     for c in fresco.columns:
         if c not in df.columns or c in chave:
             continue
         if pd.api.types.is_datetime64_any_dtype(fresco[c]):
             df[c] = pd.to_datetime(df[c]).astype("datetime64[ns]")
-        elif pd.api.types.is_numeric_dtype(fresco[c]):
+        elif pd.api.types.is_numeric_dtype(fresco[c]) and c in _COLUNAS_NUMERICAS:
             df[c] = pd.to_numeric(df[c], errors="coerce")
         elif isinstance(fresco[c].dtype, pd.StringDtype):
             df[c] = df[c].astype(pd.StringDtype())
     return _chave_em_texto(df, [c for c in chave if c in df.columns])
 
 
-def _iguais(a: pd.Series, b: pd.Series) -> pd.Series:
+def _iguais(a: pd.Series, b: pd.Series, *, numerico: bool = True) -> pd.Series:
     """Compara duas colunas elemento a elemento; dois vazios contam como iguais.
 
     Args:
         a: Valores frescos.
         b: Valores guardados (alinhados com ``a``).
+        numerico: Se True, compara como números quando um dos lados for
+            numérico; se False (sinais de convenção, unidade), compara sempre
+            como texto. Uma coluna de texto sem valores volta de um CSV como
+            ``float`` (só NaN): compará-la como número fazia de ``"Pe"`` um NaN
+            e a revisão perdia-se.
 
     Returns:
         pd.Series: True onde os valores coincidem (ou ambos faltam).
     """
-    if pd.api.types.is_numeric_dtype(a) or pd.api.types.is_numeric_dtype(b):
+    if numerico and (
+        pd.api.types.is_numeric_dtype(a) or pd.api.types.is_numeric_dtype(b)
+    ):
         a = pd.to_numeric(a, errors="coerce")
         b = pd.to_numeric(b, errors="coerce")
     else:
@@ -1299,5 +1346,7 @@ def _selecionar_novas(
     if include_revisions:
         existe = ~escolhidas
         for c in medidas:
-            escolhidas |= existe & ~_iguais(juntos[c], juntos[f"_antes_{c}"])
+            escolhidas |= existe & ~_iguais(
+                juntos[c], juntos[f"_antes_{c}"], numerico=c in _COLUNAS_NUMERICAS
+            )
     return fresco[escolhidas.to_numpy()].reset_index(drop=True)

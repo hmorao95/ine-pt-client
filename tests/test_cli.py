@@ -125,6 +125,20 @@ def test_normalizar_dims() -> None:
     assert _normalizar_dims({"3": 17, 4: ["A", 2]}) == {3: "17", 4: ["A", "2"]}
 
 
+@pytest.mark.parametrize("dims", ["{3: [17,", "3"])
+def test_dims_invalido_sai_com_erro(
+    fake: FakeAPI, capsys: pytest.CaptureFixture[str], dims: str
+) -> None:
+    """Um --dims que não é um dicionário dá ``Erro: ...`` e código 1, sem traceback."""
+    with pytest.raises(SystemExit) as exc:
+        main(["obter", "0011889", "--dims", dims])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Erro: --dims deve ser um dicionário" in err
+    assert "Traceback" not in err
+    assert not fake.chamadas
+
+
 @pytest.fixture
 def pedidos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Substitui ``INEClient.obter`` por um registo do que a CLI lhe passa."""

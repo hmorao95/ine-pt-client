@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `--dims` value that is not a dictionary (one Fire cannot parse, such as
+  `--dims "{3: [17,"`, or a bare number such as `--dims 3`) crashed the CLI
+  with an `AttributeError` traceback. It now prints a short
+  `Erro: --dims deve ser um dicionário ...` line and exits with code 1.
+- `update_csv` whose first run returned no data (for example an `inicio`
+  after the last period) wrote a CSV with no columns, and every later run
+  failed with `EmptyDataError`. An empty first run no longer creates the
+  file, and an existing CSV with no columns (written by earlier versions)
+  now counts as no previous extract, so the next run fills it.
+- `update_csv` and `new_observations` missed a revision when a convention
+  sign appeared in a `sinal_conv` column that was stored empty: read back
+  from the CSV, the empty column was numeric, so a new `"Pe"` was compared
+  as a number, became NaN and matched. `sinal_conv`, `sinal_conv_desc` and
+  `unit` are now always compared as text, and such a row counts as revised.
+- A six-digit month bound such as `fim="200502"` (or `--fim 200502`) was
+  read by pandas as YYMMDD (2020-05-02), so the window was wrong or empty.
+  `inicio` and `fim` in `AAAAMM` form now mean that month (2005-02-01 and
+  2005-02-28 here).
+
 ## [0.3.2] - 2026-11-04
 
 ### Fixed

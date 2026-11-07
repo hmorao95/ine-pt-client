@@ -24,6 +24,7 @@ continua a funcionar: é encaminhada para ``inspecionar``.
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -137,9 +138,21 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
     Returns:
         dict[int, str | list[str]] | None: Os mesmos filtros, com chaves inteiras
             e códigos em texto; None se ``dims`` for None.
+
+    Raises:
+        ValueError: Se ``dims`` não for um dicionário (por exemplo, texto que o
+            Fire não conseguiu interpretar, como ``'{3: [17,'``, ou um número).
     """
     if dims is None:
         return None
+    if not isinstance(dims, Mapping):
+        msg = (
+            f'--dims deve ser um dicionário, ex. \'{{3: ["17", "20"]}}\'; '
+            f"recebido: {dims!r}"
+        )
+        # ValueError, não TypeError: é um erro de utilização que main() mostra
+        # como "Erro: ..." (código 1), em vez de um traceback.
+        raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
     return {
         int(num): [str(c) for c in cods]
         if isinstance(cods, (list, tuple))

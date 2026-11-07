@@ -26,7 +26,13 @@ from ine import (
     sem_acentos,
     to_number,
 )
-from ine.client import _blocos, _como_lista, _fim_do_periodo, _juntar
+from ine.client import (
+    _blocos,
+    _como_lista,
+    _fim_do_periodo,
+    _inicio_do_periodo,
+    _juntar,
+)
 
 # --------------------------------------------------------------------------- #
 # Dados de exemplo (formato real da API, em miniatura)
@@ -513,6 +519,8 @@ def test_obter_recorta_janela(cliente: INEClient) -> None:
         ("2005-06", "2005-06-30"),
         ("2005-6", "2005-06-30"),
         ("2005-02", "2005-02-28"),
+        ("200502", "2005-02-28"),  # AAAAMM é um mês, não AAMMDD (2020-05-02)
+        (200506, "2005-06-30"),  # o Fire entrega --fim 200506 como int
         ("2005-Q2", "2005-06-30"),
         ("2005Q4", "2005-12-31"),
         ("2005-q1", "2005-03-31"),
@@ -557,6 +565,33 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
     df = cliente.obter("0011889", inicio="2005-02")
     assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
     assert len(cliente.obter("0011889", inicio="2005")["periodo_cod"].unique()) == 3
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("200502", "2005-02-01"),
+        (200506, "2005-06-01"),
+        ("2005-06", "2005-06-01"),
+        ("2005Q2", "2005-04-01"),
+        ("2005-06-15", "2005-06-15"),
+    ],
+)
+def test_inicio_do_periodo(valor: str | int, esperado: str) -> None:
+    """Um inicio AAAAMM é o primeiro dia desse mês; o resto lê-se como antes."""
+    assert _inicio_do_periodo(valor) == pd.Timestamp(esperado)
+
+
+def test_obter_limites_aaaamm(cliente: INEClient) -> None:
+    """``inicio``/``fim`` em seis algarismos recortam o mês, não um dia AAMMDD."""
+    _ligar(cliente, FakeAPI())
+    df = cliente.obter("0011889", fim="200502")
+    assert set(df["periodo_cod"].unique()) == {"S3A200501", "S3A200502"}
+    df = cliente.obter("0011889", inicio="200502")
+    assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
+    # Com dims[1], o recorte do resultado também lê o mês.
+    df = cliente.obter("0011889", dims={1: ["S3A200501", "S3A200503"]}, inicio="200502")
+    assert df["periodo_cod"].unique().tolist() == ["S3A200503"]
 
 
 def test_obter_confidencial(cliente: INEClient) -> None:

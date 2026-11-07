@@ -215,6 +215,69 @@ def test_update_csv_dimensao_em_falta_idempotente(tmp_path: Path, tidy: bool) ->
     assert csv.read_bytes() == antes
 
 
+def test_update_csv_primeira_corrida_sem_dados(
+    cliente: INEClient, tmp_path: Path
+) -> None:
+    """Sem dados na primeira corrida não se cria o CSV; a seguinte escreve tudo."""
+    csv = tmp_path / "vazio.csv"
+    assert cliente.update_csv(csv, "0011889", inicio="2006-01-01").empty
+    assert not csv.exists()
+    assert len(cliente.update_csv(csv, "0011889")) == 6
+    assert len(pd.read_csv(csv)) == 6
+
+
+def test_update_csv_le_csv_vazio_como_sem_extracao(
+    cliente: INEClient, tmp_path: Path
+) -> None:
+    """Um CSV sem colunas (escrito por versões antigas) conta como extração vazia."""
+    csv = tmp_path / "antigo.csv"
+    pd.DataFrame().to_csv(csv, index=False)
+    assert len(cliente.new_observations(csv, "0011889")) == 6
+    assert len(cliente.new_observations(pd.DataFrame(), "0011889")) == 6
+    assert len(cliente.update_csv(csv, "0011889")) == 6
+    assert len(pd.read_csv(csv)) == 6
+    assert cliente.update_csv(csv, "0011889").empty
+
+
+class FakeAPISinal(FakeAPI):
+    """Como ``FakeAPI``, com ``sinal_conv`` vazio ou, se pedido, "Pe" em março."""
+
+    def __init__(self, marcar: bool) -> None:
+        """Guarda se março de 2005 vem marcado como valor preliminar."""
+        super().__init__()
+        self.marcar = marcar
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde como ``FakeAPI``, acrescentando os sinais de convenção."""
+        txt = super().get(url, params)
+        if url == META_URL:
+            return txt
+        node = json.loads(txt)
+        for rotulo, registos in node[0]["Dados"].items():
+            marcar = self.marcar and rotulo == "Março de 2005"
+            for r in registos:
+                r["sinal_conv"] = "Pe" if marcar else None
+                r["sinal_conv_desc"] = "Valor preliminar" if marcar else None
+        return json.dumps(node, ensure_ascii=False)
+
+
+def test_update_csv_sinal_conv_novo_conta_como_revisao(tmp_path: Path) -> None:
+    """Um sinal de convenção que aparece numa coluna guardada vazia é uma revisão."""
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPISinal(marcar=False))
+    csv = tmp_path / "sinal.csv"
+    c.update_csv(csv, "0011889")
+    # A coluna sem valores volta do CSV como float (só NaN).
+    assert pd.read_csv(csv)["sinal_conv"].isna().all()
+    _ligar(c, FakeAPISinal(marcar=True))
+    assert len(c.new_observations(csv, "0011889")) == 2
+    revistas = c.update_csv(csv, "0011889")
+    assert revistas["periodo_cod"].unique().tolist() == ["S3A200503"]
+    guardado = pd.read_csv(csv)
+    assert (guardado["sinal_conv"] == "Pe").sum() == 2
+    assert c.update_csv(csv, "0011889").empty
+
+
 def test_new_observations(cliente: INEClient, tmp_path: Path) -> None:
     """Devolve só o que falta a um DataFrame ou a um CSV."""
     parcial = cliente.obter("0011889", fim="2005-01-31")
