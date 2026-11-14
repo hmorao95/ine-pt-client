@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read by pandas as YYMMDD (2020-05-02), so the window was wrong or empty.
   `inicio` and `fim` in `AAAAMM` form now mean that month (2005-02-01 and
   2005-02-28 here).
+- On Windows, `uv sync` in a clone whose path has non-ASCII characters (such
+  as `C:\Users\João\...`) left `ine` unimportable on Python 3.10 and 3.11,
+  which read the editable install's `.pth` file in the ANSI code page. The
+  development environment now defaults to Python 3.12 (`.python-version`),
+  which reads it as UTF-8. CI still runs the lint and type checks on 3.10.
+  The README gives a workaround for 3.10 and 3.11.
+- CI's test matrix ran every job on the `.python-version` Python (3.10), not
+  on 3.11, 3.12 and 3.13: each job installed the matrix Python with
+  `uv sync --python`, but the plain `uv run` that followed rebuilt `.venv` on
+  the pin. The CI jobs now set `UV_PYTHON`, and a new step fails the job if
+  the interpreter is not the one asked for.
 
 ## [0.3.2] - 2026-11-04
 

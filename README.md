@@ -59,6 +59,14 @@ uv add "ine-pt-api @ git+https://github.com/hmorao95/ine-pt-api.git"
 The distribution is `ine-pt-api`; the import name is `ine`. Requires Python
 3.10 or newer. No API key or other secret is needed.
 
+In a clone, `uv sync` uses Python 3.12 (set in `.python-version`; uv downloads
+it if needed). Avoid 3.10 and 3.11 there on Windows if the clone's path has
+non-ASCII characters, such as `C:\Users\João\...`. Those versions read the
+editable install's `.pth` file in the ANSI code page, so the path comes out
+garbled and `import ine` fails with `ModuleNotFoundError`. If you need one of
+them, set the environment variable `PYTHONUTF8=1`, or move the clone to an
+ASCII-only path. Installs with `uv add` are not editable and are not affected.
+
 ## Usage
 
 ```python
