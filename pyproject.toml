@@ -55,10 +55,14 @@ typing = [
     "types-requests>=2.31",
     "ty>=0.0.1a1",
 ]
+# Python 3.12+ only: the PyData theme pulls in soupsieve (through
+# beautifulsoup4), whose patched releases (>= 4.0) need Python >= 3.11.5.
+# Without the markers the lock keeps vulnerable soupsieve 2.10 for 3.10 and
+# 3.11. The docs are built on 3.12, locally and in CI.
 docs = [
-    "sphinx>=7.3",
-    "pydata-sphinx-theme>=0.15",
-    "myst-parser>=3.0",
+    "sphinx>=7.3; python_version >= '3.12'",
+    "pydata-sphinx-theme>=0.15; python_version >= '3.12'",
+    "myst-parser>=3.0; python_version >= '3.12'",
 ]
 
 [tool.uv]

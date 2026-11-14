@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The `docs` dependency group no longer locks soupsieve 2.10, which has
+  three denial-of-service advisories in its CSS selector parser
+  (GHSA-6655-6qjp-jx7x, GHSA-7g44-g9rc-x53w, GHSA-mmhr-3c5m-f64f). The patched
+  releases (4.0 and later) need Python 3.11.5 or newer, so the group now
+  installs only on Python 3.12+, where the docs are built. soupsieve only
+  reaches the docs build (through the PyData theme), not the package's
+  runtime dependencies.
+
 ## [0.3.3] - 2026-11-14
 
 ### Fixed

@@ -120,7 +120,9 @@ Portuguese words that codespell mistakes for English typos go in
 
 - Add runtime deps with `uv add <pkg>`; dev and typing deps go in the `dev` /
   `typing` groups in `pyproject.toml`. Sphinx, the PyData theme and MyST live
-  in the `docs` group (not installed by default: `uv sync --group docs`).
+  in the `docs` group (not installed by default: `uv sync --group docs`). That
+  group installs only on Python 3.12+, so that the lock never holds a
+  vulnerable soupsieve (see the comment in `pyproject.toml`).
 
 ## Git and releases
 
