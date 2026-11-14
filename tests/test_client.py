@@ -199,7 +199,7 @@ def cliente() -> INEClient:
 def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
     """Liga o cliente à API simulada, substituindo o acesso HTTP."""
     # Substituir o método na instância é o objetivo deste duplo de teste.
-    cliente._get = fake.get  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
+    cliente._get = fake.get  # type: ignore[method-assign]
 
 
 def _dim(md: Metadados, num: int) -> Dimensao:
