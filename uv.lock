@@ -659,7 +659,7 @@ wheels = [
 
 [[package]]
 name = "ine-pt-api"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "." }
 default-groups = ["dev", "typing"]
 dependencies = [
