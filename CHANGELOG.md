@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The README said `PYTHONUTF8=1` works around a clone path with non-ASCII
+  characters on Python 3.10 and 3.11. It helps on 3.10 only: 3.11 opens `.pth`
+  files with `encoding="locale"`, which ignores UTF-8 mode. For 3.11 the
+  README now gives an ASCII-only path or `PYTHONPATH=src`.
+
 ### Security
 
 - The `docs` dependency group no longer locks soupsieve 2.10, which has
