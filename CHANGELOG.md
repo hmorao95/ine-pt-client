@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   characters on Python 3.10 and 3.11. It helps on 3.10 only: 3.11 opens `.pth`
   files with `encoding="locale"`, which ignores UTF-8 mode. For 3.11 the
   README now gives an ASCII-only path or `PYTHONPATH=src`.
+- wrapkit is now pinned at
+  [v0.2.9](https://github.com/hmorao95/wrapkit/releases/tag/v0.2.9) (was
+  v0.2.6). Its v0.2.9 security fixes (key masking in more HTTP loggers and
+  in the CLI's error line, safer cache writes) are in parts this package
+  does not use: the INE API needs no key and the client keeps no cache.
+  From v0.2.7 and v0.2.8 it brings these fixes:
+  - Dates and times inside `--dims` arrive as typed: `2024-01-15` used to be
+    turned into `2024-'01'-15`. Codes such as `01` are still kept as text.
+  - `--out ./data.csv` now writes to the current directory, as a path with a
+    folder should; it used to land in `outputs/data.csv`.
 
 ### Security
 
