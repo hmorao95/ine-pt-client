@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- wrapkit is now pinned at
+  [v0.2.10](https://github.com/hmorao95/wrapkit/releases/tag/v0.2.10) (was
+  v0.2.9). Nothing changes here: its only fix is in `DiskCache`, and the
+  client keeps no cache.
+
 ## [0.3.4] - 2026-11-18
 
 ### Fixed
