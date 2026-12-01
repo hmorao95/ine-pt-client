@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   v0.2.9). Nothing changes here: its only fix is in `DiskCache`, and the
   client keeps no cache.
 
+### Fixed
+
+- An empty code list in `dims` (`dims={3: []}`, `--dims '{3: []}'`) was sent
+  as `Dim3=` and the server returned every category (for dimension 1, no
+  period was fetched). It now raises `ValueError` before any request.
+- `parse_periodo` without `categ_ord` read every semester label
+  (`2.º Semestre de 2024`, `2nd Semester 2024`) as January; the second
+  semester now starts in July. A span of years such as the school year
+  `2014 / 2015` or `2023/2024` crashed (`2023/20` was read as month 20) or
+  became January of the first year; it is now left unparsed (`NaT`), since only
+  `categ_ord` says in which month it starts.
+
 ## [0.3.4] - 2026-11-18
 
 ### Fixed
@@ -64,15 +76,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- An empty code list in `dims` (`dims={3: []}`, `--dims '{3: []}'`) was sent
-  as `Dim3=` and the server returned every category (for dimension 1, no
-  period was fetched). It now raises `ValueError` before any request.
-- `parse_periodo` without `categ_ord` read every semester label
-  (`2.º Semestre de 2024`, `2nd Semester 2024`) as January; the second
-  semester now starts in July. A span of years such as the school year
-  `2014 / 2015` or `2023/2024` crashed (`2023/20` was read as month 20) or
-  became January of the first year; it is now left unparsed (`NaT`), since only
-  `categ_ord` says in which month it starts.
 - A `--dims` value that is not a dictionary (one Fire cannot parse, such as
   `--dims "{3: [17,"`, or a bare number such as `--dims 3`) crashed the CLI
   with an `AttributeError` traceback. It now prints a short
