@@ -6,6 +6,7 @@ estado. Um nome de ficheiro sem pasta é escrito em ``outputs/``.
 
 Exemplos::
 
+    ine procurar "preços na produção industrial base 2021"
     ine metadados 0011889
     ine periodos 0011889
     ine obter 0011889 --dims '{3: ["17", "20"]}' --inicio 2015-01-01
@@ -45,6 +46,7 @@ _AMOSTRA = 12
 # Subcomandos conhecidos (para reconhecer a forma antiga ``ine VARCD``).
 _COMANDOS = frozenset(
     {
+        "procurar",
         "metadados",
         "periodos",
         "titulo",
@@ -207,6 +209,26 @@ class _Cli:
             Path: O caminho onde escrever.
         """
         return Path(resolve_out(path))
+
+    def procurar(self, termo: str, max_resultados: int = 20) -> str:
+        """Procura indicadores por texto e mostra os códigos (via dados.gov.pt).
+
+        Não faz pedidos ao INE: pesquisa o catálogo nacional de dados abertos,
+        onde o INE publica cada indicador. Use aspas à volta de um termo com
+        espaços.
+
+        Args:
+            termo (str): Texto a procurar (ex. "produção industrial base 2021").
+            max_resultados (int): Número máximo de indicadores a mostrar.
+
+        Returns:
+            str: Tabela com o código, o último período e o nome de cada
+                indicador, ou uma linha a dizer que não houve resultados.
+        """
+        df = self._ine.procurar(str(termo), max_resultados=int(max_resultados))
+        if df.empty:
+            return f"Sem resultados para {str(termo)!r}."
+        return df[["varcd", "ultimo_periodo", "nome"]].to_string(index=False)
 
     def metadados(self, varcd: str) -> str:
         """Mostra a metainformação de um indicador (dimensões e categorias).

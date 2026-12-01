@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `INEClient.procurar(termo)` and `ine procurar "..."` find indicator codes
+  by text. INE's API has no search, so they query the national open-data
+  catalogue, dados.gov.pt, where INE publishes every indicator with its
+  `varcd`, and they make no request to INE. Each row has the code, INE's full
+  indicator name (with the breakdown and frequency), the statistical
+  operation, the latest period published and the last update date.
+- `INEClient(intervalo_min=0.5)`: every request now starts at least this many
+  seconds after the previous one, on all endpoints (data, metadata and the
+  catalogue). A tight loop of `metadados` or `titulo` calls (for example to
+  look for a code by scanning a range) could get the address temporarily
+  blocked by INE; the existing pauses inside `obter` count towards the
+  interval, so downloads are no slower. `0` switches it off.
+
 ### Changed
 
 - wrapkit is now pinned at

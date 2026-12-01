@@ -20,6 +20,7 @@ import ine
 from ine import INEClient
 from ine.__main__ import main as main_antigo
 from ine.cli import (
+    _COMANDOS,
     _PARAMETROS_CODIGO,
     _Cli,
     _codigo_texto,
@@ -84,6 +85,21 @@ def test_subcomandos(fake: FakeAPI) -> None:
     assert "2005-02-01" in periodos
     texto = fire.Fire(cli, command=["inspecionar", "0011889", "--dados"])
     assert "6 observações" in texto
+
+
+def test_cli_procurar(fake: FakeAPI) -> None:
+    """O subcomando procurar mostra códigos e nomes, ou diz que não houve resultados."""
+    cli = _Cli()
+    texto = fire.Fire(
+        cli, command=["procurar", "preços na produção", "--max_resultados", "5"]
+    )
+    assert "0011991" in texto
+    assert "0011988" in texto
+    assert "S3A202609" in texto
+    assert fake.chamadas == []  # nenhum pedido à API de dados do INE
+    assert fire.Fire(cli, command=["procurar", "nada"]) == "Sem resultados para 'nada'."
+    # A forma antiga (``ine VARCD``) não engole o novo subcomando.
+    assert "procurar" in _COMANDOS
 
 
 def test_obter_filtra_e_escreve(

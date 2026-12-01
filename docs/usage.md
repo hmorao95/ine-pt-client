@@ -1,5 +1,32 @@
 # Usage
 
+## Finding an indicator code
+
+INE's API only takes indicator codes (`varcd`); it has no search. INE does
+publish every indicator as a dataset in the national open-data catalogue,
+[dados.gov.pt](https://dados.gov.pt), with the code in the resource URLs.
+{py:meth}`~ine.INEClient.procurar` searches that catalogue (INE's datasets
+only), so finding a code costs INE nothing:
+
+```python
+codigos = cliente.procurar("preços na produção industrial base 2021")
+print(codigos[["varcd", "ultimo_periodo", "nome"]])
+```
+
+| Column | Content |
+|---|---|
+| `varcd` | Indicator code, ready for `metadados` / `obter` |
+| `nome` | INE's full indicator name, with the breakdown and frequency (e.g. `... por Agrupamento industrial; Mensal`) |
+| `fonte` | Statistical operation (source description) |
+| `ultimo_periodo` | Code of the latest published period, e.g. `S3A202609` |
+| `atualizado` | Date INE last updated it |
+| `url` | The dataset page on dados.gov.pt |
+
+Rows follow the catalogue's relevance order; `max_resultados` (default 20) caps
+them. Don't scan ranges of codes with `titulo` or `metadados` to find an
+indicator: a fast loop over INE's API can get your address temporarily
+blocked.
+
 ## Metadata, then data
 
 Read an indicator's metadata with {py:meth}`~ine.INEClient.metadados`, list its
@@ -108,12 +135,23 @@ cliente.to_parquet("ipi.parquet", "0011889", inicio="2015-01-01", tidy=True)
 `pyarrow` is a runtime dependency. On the command line, `obter --out x.parquet`
 works as well.
 
-## Retries and caching
+## Pacing, retries and caching
 
 The client keeps one HTTP session that forces UTF-8 on responses (the API does
 not always declare it) and retries transient errors (429, 5xx) with exponential
 backoff. It keeps no cache: incremental caching is the caller's job (see
 {py:meth}`~ine.INEClient.update_csv`).
+
+Every request waits until at least `intervalo_min` seconds (default 0.5) have
+passed since the start of the previous one, on every endpoint: data, metadata
+and the catalogue search. The pauses `obter` already makes between batches
+count towards it, so downloads are no slower; what it stops is a tight loop of
+`metadados` or `titulo` calls. Set it on the client, and pass `0` to switch it
+off:
+
+```python
+cliente = INEClient(intervalo_min=1.0)  # at most one request per second
+```
 
 ## Logging
 
@@ -152,6 +190,7 @@ The `ine` command is generated with
 client method:
 
 ```bash
+uv run ine procurar "produção industrial base 2021"   # find codes (searches dados.gov.pt)
 uv run ine metadados 0011889                     # dimensions, categories, frequency
 uv run ine periodos 0011889                      # time periods, in chronological order
 uv run ine titulo 0011889                        # indicator name

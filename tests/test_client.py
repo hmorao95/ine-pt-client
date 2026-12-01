@@ -17,6 +17,7 @@ import pytest
 
 from ine import (
     BASE_URL,
+    CATALOGO_URL,
     META_URL,
     Categoria,
     Dimensao,
@@ -27,11 +28,13 @@ from ine import (
     to_number,
 )
 from ine.client import (
+    CATALOGO_ORG_INE,
     _blocos,
     _como_lista,
     _fim_do_periodo,
     _inicio_do_periodo,
     _juntar,
+    _linha_catalogo,
 )
 
 # --------------------------------------------------------------------------- #
@@ -116,8 +119,60 @@ def _meta_json() -> str:
     return json.dumps([node], ensure_ascii=False)
 
 
+def _conjunto(
+    titulo: str,
+    *,
+    varcd: str | None = None,
+    metax: str | None = None,
+    descricao: str | None = None,
+) -> dict[str, Any]:
+    """Um conjunto de dados do INE no formato da API udata de dados.gov.pt."""
+    recursos = []
+    if varcd is not None:
+        recursos = [
+            {"format": "json", "url": f"{BASE_URL}?op=2&varcd={varcd}&lang=PT"},
+            {"format": "json", "url": f"{META_URL}?varcd={varcd}&lang=PT"},
+        ]
+    extras: dict[str, str] = {
+        "source_description": "INE, Índice de preços na produção (Base 2021)",
+        "last_period_available": "S3A202609",
+        "last_update_remote": "20-10-2026",
+    }
+    if metax is not None:
+        extras["metainfo_url"] = f"https://www.ine.pt/xurl/metax/{metax}"
+    conjunto: dict[str, Any] = {
+        "title": titulo,
+        "page": f"https://dados.gov.pt/datasets/{titulo.lower().replace(' ', '-')}",
+        "resources": recursos,
+        "extras": extras,
+    }
+    if descricao is not None:
+        conjunto["description"] = descricao
+    return conjunto
+
+
+# Duas páginas do catálogo: um código nos recursos, um só no metainfo_url, um
+# conjunto sem código (ignorado) e um código repetido (contado uma vez).
+CATALOGO = {
+    1: {
+        "data": [
+            _conjunto(
+                "Precos bruto",
+                varcd="0011991",
+                descricao="Índices de preços - bruto por Agrupamento industrial; Mensal\nhttps://www.ine.pt/xurl/indx/0011991",
+            ),
+            _conjunto("Producao bruto", metax="0011884"),
+            _conjunto("Sem codigo"),
+            _conjunto("Precos repetido", varcd="0011991"),
+        ],
+        "next_page": "https://dados.gov.pt/api/1/datasets/?page=2",
+    },
+    2: {"data": [_conjunto("Precos total", varcd="0011988")], "next_page": None},
+}
+
+
 class FakeAPI:
-    """Simula ``pindica``/``pindicaMeta``, registando os pedidos de dados.
+    """Simula ``pindica``/``pindicaMeta`` e o catálogo, registando os pedidos.
 
     Args:
         modo_lento: Se True, devolve só um período por pedido (força o modo
@@ -130,11 +185,18 @@ class FakeAPI:
         self.modo_lento = modo_lento
         self.confidencial = confidencial
         self.chamadas: list[dict[str, Any]] = []  # params de cada pedido a BASE_URL
+        self.pesquisas: list[dict[str, Any]] = []  # params de cada pedido ao catálogo
 
     def get(self, url: str, params: dict[str, Any]) -> str:
         """Responde como a API real a um pedido de metainformação ou de dados."""
         if url == META_URL:
             return _meta_json()
+        if url == CATALOGO_URL:
+            self.pesquisas.append(dict(params))
+            # O termo «nada» não encontra nenhum conjunto.
+            if params["q"] == "nada":
+                return json.dumps({"data": [], "next_page": None})
+            return json.dumps(CATALOGO[params["page"]], ensure_ascii=False)
         assert url == BASE_URL
         self.chamadas.append(dict(params))
 
@@ -651,6 +713,149 @@ def test_node_desembrulha_lista() -> None:
     assert INEClient._node('[{"a": 1}]') == {"a": 1}
     with pytest.raises(ValueError, match="sem objeto"):
         INEClient._node("[]")
+
+
+# --------------------------------------------------------------------------- #
+# Pesquisa no catálogo dados.gov.pt
+# --------------------------------------------------------------------------- #
+
+
+def test_procurar_extrai_codigos_e_pagina(cliente: INEClient) -> None:
+    """Lê o varcd dos recursos ou do metainfo_url, ignora repetidos e segue páginas."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    df = cliente.procurar("preços na produção")
+    assert list(df.columns) == [
+        "varcd",
+        "nome",
+        "fonte",
+        "ultimo_periodo",
+        "atualizado",
+        "url",
+    ]
+    assert df["varcd"].tolist() == ["0011991", "0011884", "0011988"]
+    # Nome: 1.ª linha da descrição; sem descrição, o título do conjunto.
+    assert (
+        df["nome"].iloc[0]
+        == "Índices de preços - bruto por Agrupamento industrial; Mensal"
+    )
+    assert df["nome"].iloc[1] == "Producao bruto"
+    assert df["ultimo_periodo"].iloc[0] == "S3A202609"
+    assert df["url"].iloc[2].startswith("https://dados.gov.pt/datasets/")
+    # Só conjuntos do INE, duas páginas pedidas e nenhum pedido à API do INE.
+    assert [p["page"] for p in fake.pesquisas] == [1, 2]
+    assert all(p["organization"] == CATALOGO_ORG_INE for p in fake.pesquisas)
+    assert fake.chamadas == []
+
+
+def test_procurar_para_no_maximo(cliente: INEClient) -> None:
+    """Com max_resultados atingido na 1.ª página, não pede a seguinte."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    df = cliente.procurar("preços", max_resultados=2)
+    assert df["varcd"].tolist() == ["0011991", "0011884"]
+    assert len(fake.pesquisas) == 1
+
+
+def test_procurar_sem_resultados(cliente: INEClient) -> None:
+    """Sem resultados devolve um DataFrame vazio, já com as colunas."""
+    _ligar(cliente, FakeAPI())
+    df = cliente.procurar("nada")
+    assert df.empty
+    assert "varcd" in df.columns
+
+
+@pytest.mark.parametrize(
+    ("resposta", "padrao"),
+    [
+        ("<html>erro</html>", "não é JSON"),
+        ('{"total": 0}', "sem a lista"),
+        ("[]", "sem a lista"),
+    ],
+)
+def test_procurar_resposta_invalida(
+    cliente: INEClient, resposta: str, padrao: str
+) -> None:
+    """Uma resposta do catálogo fora do formato udata é um ValueError."""
+    cliente._get = lambda url, params: resposta  # type: ignore[method-assign]
+    with pytest.raises(ValueError, match=padrao):
+        cliente.procurar("x")
+
+
+def test_linha_catalogo_ignora_registos_estranhos() -> None:
+    """Registos que não são conjuntos, ou com extras/recursos inválidos, não falham."""
+    assert _linha_catalogo("texto") is None
+    assert _linha_catalogo({"title": "x", "extras": "?", "resources": ["?"]}) is None
+
+
+# --------------------------------------------------------------------------- #
+# Intervalo mínimo entre pedidos
+# --------------------------------------------------------------------------- #
+
+
+class _Resposta:
+    """Resposta HTTP mínima, com o que ``INEClient._get`` usa."""
+
+    status_code = 200
+    text = "{}"
+    encoding: str | None = None
+
+    def raise_for_status(self) -> None:
+        """Nunca falha: o estado é sempre 200."""
+
+
+class _Sessao:
+    """Sessão falsa que conta os pedidos sem tocar na rede."""
+
+    def __init__(self) -> None:
+        """Começa sem pedidos."""
+        self.registo: list[tuple[str, dict[str, Any], object]] = []
+
+    @property
+    def pedidos(self) -> int:
+        """Número de pedidos feitos."""
+        return len(self.registo)
+
+    def get(self, url: str, params: dict[str, Any], timeout: object) -> _Resposta:
+        """Regista o pedido e devolve uma resposta vazia."""
+        self.registo.append((url, params, timeout))
+        return _Resposta()
+
+
+@pytest.mark.parametrize(
+    ("intervalo", "passos", "esperas"),
+    [
+        # 0,2 s depois do 1.º pedido faltam 0,3 s; 1 s depois não falta nada.
+        (0.5, [0.2, 1.0], [0.3]),
+        # Com o limite desligado nunca se espera.
+        (0.0, [0.0, 0.0], []),
+    ],
+)
+def test_intervalo_minimo_entre_pedidos(
+    monkeypatch: pytest.MonkeyPatch,
+    intervalo: float,
+    passos: list[float],
+    esperas: list[float],
+) -> None:
+    """Cada pedido espera o que faltar do intervalo mínimo desde o anterior."""
+    relogio = [100.0]
+    dormidas: list[float] = []
+
+    def dormir(segundos: float) -> None:
+        dormidas.append(segundos)
+        relogio[0] += segundos
+
+    monkeypatch.setattr("ine.client.time.monotonic", lambda: relogio[0])
+    monkeypatch.setattr("ine.client.time.sleep", dormir)
+    sessao = _Sessao()
+    # A sessão falsa só tem o get que o cliente usa.
+    cliente = INEClient(session=sessao, intervalo_min=intervalo)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    cliente._get(META_URL, {"varcd": "1"})
+    for passo in passos:
+        relogio[0] += passo
+        cliente._get(META_URL, {"varcd": "1"})
+    assert sessao.pedidos == 1 + len(passos)
+    assert dormidas == pytest.approx(esperas)
 
 
 # --------------------------------------------------------------------------- #

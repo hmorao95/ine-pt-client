@@ -32,6 +32,11 @@ time series awkward to download. This client hides them:
   (for example "Dado confidencial").
 - Forces UTF-8 on responses (the API does not always declare it) and retries
   transient errors (429, 5xx) with exponential backoff.
+- Spaces requests at least `intervalo_min` seconds apart (0.5 by default), so
+  a loop of metadata calls cannot hammer INE's API.
+- Finds indicator codes by text (`procurar`) through the national open-data
+  catalogue, [dados.gov.pt](https://dados.gov.pt), where INE publishes each
+  indicator with its code. INE's own API has no search.
 
 No API key required; the data is public. The client is stateless: incremental
 caching is left to the caller.
@@ -74,6 +79,9 @@ the clone to an ASCII-only path or set `PYTHONPATH=src`. Installs with
 from ine import INEClient
 
 cliente = INEClient()  # lang="PT" by default; "EN" also works
+
+# Find codes by text (searches dados.gov.pt, not INE's API):
+print(cliente.procurar("produção industrial base 2021")[["varcd", "nome"]])
 
 md = cliente.metadados("0011889")  # name, frequency, dimensions
 print(md.nome, md.periodicidade, md.unidade)
@@ -185,6 +193,7 @@ The `ine` command is generated with [python-fire](https://github.com/google/pyth
 each subcommand mirrors a client method:
 
 ```bash
+uv run ine procurar "produção industrial base 2021"   # find codes (searches dados.gov.pt)
 uv run ine metadados 0011889                     # dimensions, categories, frequency
 uv run ine periodos 0011889                      # time periods, in chronological order
 uv run ine titulo 0011889                        # indicator name

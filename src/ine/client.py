@@ -79,6 +79,17 @@ BASE_URL = "https://www.ine.pt/ine/json_indicador/pindica.jsp"
 META_URL = "https://www.ine.pt/ine/json_indicador/pindicaMeta.jsp"
 DEFAULT_LANG = "PT"
 
+# Catálogo nacional de dados abertos (API udata). O INE publica aí cada indicador
+# como conjunto de dados, com o varcd nos URLs dos recursos; é a pesquisa por
+# texto que a API do INE não tem. Ver ``INEClient.procurar``.
+CATALOGO_URL = "https://dados.gov.pt/api/1/datasets/"
+# Identificador da organização «Instituto Nacional de Estatística» no catálogo.
+CATALOGO_ORG_INE = "5ae97fa2c8d8c915d5faa3c0"
+# Colunas devolvidas por ``procurar``.
+_COLUNAS_PROCURA = ["varcd", "nome", "fonte", "ultimo_periodo", "atualizado", "url"]
+_VARCD_URL_RE = re.compile(r"varcd=(\d+)")  # pindica.jsp?...&varcd=0011991
+_VARCD_METAX_RE = re.compile(r"/metax/(\d+)")  # https://www.ine.pt/xurl/metax/0011991
+
 # Campos de cada registo de dados que não são dimensões (tratados à parte).
 _CAMPOS_NAO_DIM = {"valor", "ind_string", "sinal_conv", "sinal_conv_desc"}
 
@@ -396,6 +407,11 @@ class INEClient:
         tentativas: Número de retentativas em erros transitórios.
         backoff: Fator de espera exponencial entre retentativas.
         session: Sessão ``requests`` a reutilizar; se None, cria uma.
+        intervalo_min: Mínimo de segundos entre o início de dois pedidos
+            consecutivos deste cliente, em todos os pontos de acesso (dados,
+            metainformação e catálogo). Protege a API de ciclos rápidos, por
+            exemplo ``titulo`` sobre muitos códigos, que o INE pode cortar
+            temporariamente. Zero desliga o limite.
     """
 
     # Parâmetros HTTP independentes, todos com valor por omissão.
@@ -410,6 +426,8 @@ class INEClient:
         tentativas: int = 4,
         backoff: float = 2.0,
         session: requests.Session | None = None,
+        *,
+        intervalo_min: float = 0.5,
     ) -> None:
         """Guarda a configuração e cria (ou reutiliza) a sessão HTTP."""
         self.lang = lang
@@ -417,9 +435,12 @@ class INEClient:
         self.pausa = pausa
         self.pausa_lento = pausa_lento
         self.tam_bloco = tam_bloco
+        self.intervalo_min = intervalo_min
         self.session = session or self._make_session(tentativas, backoff)
         # Modo de pedido detetado no primeiro bloco de cada série (ver _pedir_blocos).
         self._modo_multi: bool | None = None
+        # Instante (time.monotonic) do último pedido, para o intervalo mínimo.
+        self._ultimo_pedido: float | None = None
 
     # -- HTTP ------------------------------------------------------------- #
 
@@ -460,8 +481,9 @@ class INEClient:
         Raises:
             requests.HTTPError: Se o servidor devolver um estado de erro.
         """
-        # Regista o endpoint (último segmento do URL) e os parâmetros do pedido.
-        endpoint = url.rsplit("/", 1)[-1]
+        self._respeitar_intervalo()
+        # Regista o endpoint (último segmento não vazio do URL) e os parâmetros.
+        endpoint = url.rstrip("/").rsplit("/", 1)[-1]
         logger.debug(
             "GET %s %s", endpoint, "&".join(f"{k}={v}" for k, v in params.items())
         )
@@ -477,6 +499,17 @@ class INEClient:
         # A API nem sempre anuncia a codificação; força-se UTF-8 para preservar acentos.
         resp.encoding = "utf-8"
         return resp.text
+
+    def _respeitar_intervalo(self) -> None:
+        """Espera o que faltar para cumprir ``intervalo_min`` desde o último pedido.
+
+        Conta a partir do início do pedido anterior, por isso as pausas próprias
+        de ``_pedir_blocos`` já contam para o intervalo e não se somam a ele.
+        """
+        if self.intervalo_min > 0 and self._ultimo_pedido is not None:
+            falta = self.intervalo_min - (time.monotonic() - self._ultimo_pedido)
+            self._pausar(falta)
+        self._ultimo_pedido = time.monotonic()
 
     @staticmethod
     def _pausar(segundos: float) -> None:
@@ -593,6 +626,74 @@ class INEClient:
             str: O nome do indicador.
         """
         return self.metadados(varcd).nome
+
+    # -- Pesquisa --------------------------------------------------------- #
+
+    def procurar(
+        self, termo: str, max_resultados: int = 20, tam_pagina: int = 50
+    ) -> pd.DataFrame:
+        """Procura indicadores do INE por texto e devolve os respetivos códigos.
+
+        A API do INE só aceita códigos (``varcd``) e não tem pesquisa. O INE
+        publica, porém, cada indicador como conjunto de dados no catálogo
+        nacional de dados abertos (dados.gov.pt), com o ``varcd`` nos URLs dos
+        recursos. Esta função pesquisa esse catálogo, só entre os conjuntos do
+        INE, por isso não faz nenhum pedido ao INE: é a forma de encontrar um
+        código sem percorrer códigos um a um.
+
+        Args:
+            termo: Texto a procurar, ex. «preços na produção industrial base 2021».
+            max_resultados: Número máximo de indicadores a devolver.
+            tam_pagina: Conjuntos pedidos por página ao catálogo.
+
+        Returns:
+            pd.DataFrame: Um indicador por linha, pela ordem de relevância do
+                catálogo, com as colunas ``varcd``, ``nome`` (o nome completo
+                no INE, com a desagregação e a periodicidade), ``fonte``
+                (operação estatística), ``ultimo_periodo`` (código do último
+                período publicado), ``atualizado`` (data da última atualização
+                no INE) e ``url`` (página no catálogo). Vazio, com estas
+                colunas, se nada for encontrado.
+
+        Raises:
+            ValueError: Se a resposta do catálogo não tiver o formato esperado.
+        """
+        linhas: dict[str, dict[str, str]] = {}
+        pagina = 1
+        while len(linhas) < max_resultados:
+            texto = self._get(
+                CATALOGO_URL,
+                {
+                    "q": str(termo),
+                    "organization": CATALOGO_ORG_INE,
+                    "page_size": tam_pagina,
+                    "page": pagina,
+                },
+            )
+            try:
+                resposta = json.loads(texto)
+            except json.JSONDecodeError as exc:
+                msg = f"Resposta do catálogo dados.gov.pt não é JSON: {texto[:200]!r}"
+                raise ValueError(msg) from exc
+            if not isinstance(resposta, dict) or not isinstance(
+                resposta.get("data"), list
+            ):
+                msg = "Resposta do catálogo dados.gov.pt sem a lista «data»."
+                # Uma resposta malformada é ValueError, como em todo o pacote.
+                raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
+            for conjunto in resposta["data"]:
+                linha = _linha_catalogo(conjunto)
+                # O mesmo indicador pode surgir em mais do que um conjunto.
+                if linha is not None and linha["varcd"] not in linhas:
+                    linhas[linha["varcd"]] = linha
+            if not resposta["data"] or not resposta.get("next_page"):
+                break
+            pagina += 1
+        df = pd.DataFrame(
+            list(linhas.values())[:max_resultados], columns=_COLUNAS_PROCURA
+        )
+        logger.info("%d indicadores encontrados para %r", len(df), termo)
+        return df
 
     # -- Dados ------------------------------------------------------------ #
 
@@ -1099,6 +1200,55 @@ class INEClient:
 # --------------------------------------------------------------------------- #
 # Auxiliares de módulo
 # --------------------------------------------------------------------------- #
+
+
+def _linha_catalogo(conjunto: object) -> dict[str, str] | None:
+    """Extrai o código e a descrição de um conjunto de dados do catálogo.
+
+    O ``varcd`` vem dos URLs dos recursos (``pindica.jsp?...&varcd=...``) e, na
+    falta deles, do ``metainfo_url`` dos campos extra (``.../metax/<varcd>``).
+
+    Args:
+        conjunto: Um registo da lista ``data`` da API udata de dados.gov.pt.
+
+    Returns:
+        dict[str, str] | None: A linha para ``INEClient.procurar``, ou None se
+            o registo não for um conjunto com ``varcd`` reconhecível.
+    """
+    if not isinstance(conjunto, dict):
+        return None
+    extras = conjunto.get("extras") or {}
+    if not isinstance(extras, dict):
+        extras = {}
+    urls = [
+        str(r.get("url") or "")
+        for r in conjunto.get("resources") or []
+        if isinstance(r, dict)
+    ]
+    varcd = None
+    for url in urls:
+        if m := _VARCD_URL_RE.search(url):
+            varcd = m.group(1)
+            break
+    if varcd is None and (
+        m := _VARCD_METAX_RE.search(str(extras.get("metainfo_url") or ""))
+    ):
+        varcd = m.group(1)
+    if varcd is None:
+        return None
+    # A 1.ª linha da descrição é o nome completo do indicador no INE (com a
+    # desagregação e a periodicidade, ex. «... por Agrupamento industrial; Mensal»),
+    # que o título do conjunto omite; usa-se o título só na falta dela.
+    descricao = str(conjunto.get("description") or "").strip()
+    nome = descricao.splitlines()[0].strip() if descricao else ""
+    return {
+        "varcd": varcd,
+        "nome": nome or str(conjunto.get("title") or ""),
+        "fonte": str(extras.get("source_description") or ""),
+        "ultimo_periodo": str(extras.get("last_period_available") or ""),
+        "atualizado": str(extras.get("last_update_remote") or ""),
+        "url": str(conjunto.get("page") or ""),
+    }
 
 
 def _como_lista(x: object) -> list[Any]:

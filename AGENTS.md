@@ -102,7 +102,9 @@ Portuguese words that codespell mistakes for English typos go in
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
   `EM`). A malformed API response is a `ValueError` (documented and tested).
 - **HTTP**: every request goes through the single `INEClient._get` choke point,
-  which forces UTF-8; the session retries 429/5xx with exponential backoff.
+  which forces UTF-8 and enforces `intervalo_min` between requests; the session
+  retries 429/5xx with exponential backoff. The catalogue search (`procurar`,
+  dados.gov.pt) goes through it too.
   Tests replace that method; never hit the network in the default test run.
 - **Statelessness**: the client keeps no cache; incremental caching is the
   caller's job.

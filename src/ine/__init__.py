@@ -8,6 +8,7 @@ from ine.cli import main
 # `from ine import INEClient` sem ir aos submódulos.
 from ine.client import (
     BASE_URL,
+    CATALOGO_URL,
     DEFAULT_LANG,
     META_URL,
     Categoria,
@@ -25,6 +26,7 @@ __version__ = "0.3.4"
 # __all__ define a API suportada e o que `from ine import *` expõe.
 __all__ = [
     "BASE_URL",
+    "CATALOGO_URL",
     "DEFAULT_LANG",
     "META_URL",
     "Categoria",
