@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 
 - `INEClient.procurar(termo)` and `ine procurar "..."` find indicator codes
@@ -274,7 +276,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.1...v0.3.2
