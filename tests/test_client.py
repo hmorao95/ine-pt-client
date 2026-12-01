@@ -251,6 +251,26 @@ def test_parse_periodo_prefere_ordem_ao_rotulo() -> None:
     assert parse_periodo("Dezembro de 1999", "20200101") == pd.Timestamp("2020-01-01")
 
 
+@pytest.mark.parametrize(
+    ("chave", "esperado"),
+    [
+        ("1.º Semestre de 2024", "2024-01-01"),
+        ("2º Semestre de 2024", "2024-07-01"),
+        ("2nd Semester 2024", "2024-07-01"),
+    ],
+)
+def test_parse_periodo_semestre(chave: str, esperado: str) -> None:
+    """Um rótulo semestral começa em janeiro ou em julho, não sempre em janeiro."""
+    assert parse_periodo(chave) == pd.Timestamp(esperado)
+
+
+@pytest.mark.parametrize("chave", ["2014 / 2015", "2023/2024", "2023-2024"])
+def test_parse_periodo_intervalo_de_anos_fica_nat(chave: str) -> None:
+    """Um intervalo de anos fica NaT, sem erro nem mês inventado; a ordem vence."""
+    assert pd.isna(parse_periodo(chave))
+    assert parse_periodo(chave, "20140901") == pd.Timestamp("2014-09-01")
+
+
 def test_to_number_notacao_europeia() -> None:
     """Aceita vírgula decimal e ponto de milhar; o resto fica NaN."""
     s = pd.Series(["90,71", "1.234,5", "100.00", "x", None])
@@ -497,6 +517,16 @@ def test_obter_fixa_periodos_com_dim1(cliente: INEClient) -> None:
     _ligar(cliente, fake)
     df = cliente.obter("0011889", dims={1: ["S3A200501"]})
     assert df["periodo_cod"].unique().tolist() == ["S3A200501"]
+
+
+@pytest.mark.parametrize("dims", [{3: []}, {1: []}, {3: ""}])
+def test_obter_dims_vazio_recusa(cliente: INEClient, dims: dict[int, Any]) -> None:
+    """Uma lista de códigos vazia dá ValueError, sem pedir todas as categorias."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    with pytest.raises(ValueError, match=r"dims\[\d\] está vazio"):
+        cliente.obter("0011889", dims=dims)
+    assert fake.chamadas == []
 
 
 def test_obter_recorta_janela(cliente: INEClient) -> None:

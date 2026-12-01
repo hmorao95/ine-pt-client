@@ -86,6 +86,11 @@ _ORD_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")  # categ_ord: AAAAMMDD
 _CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
 _CODIGO_AAAAMM_RE = re.compile(r"(\d{4})(\d{2})(?!\d)")  # ex. S3A200501 -> 2005,01
 _TRIMESTRE_RE = re.compile(r"(\d)\s*\.?\s*(?:º|o)?\s*trimestre")
+# Rótulo semestral: '1.º Semestre de 2024' (PT) ou '2nd Semester 2024' (EN).
+_SEMESTRE_RE = re.compile(r"(\d)\s*\.?\s*[a-z]{0,2}\s*semest(?:re|er)")
+# Rótulo de um intervalo de anos ('2014 / 2015', '2023/2024', '2023-2024'), como
+# o ano letivo: o mês de início só vem na categ_ord. Ver ``parse_periodo``.
+_INTERVALO_ANOS_RE = re.compile(r"^\s*(\d{4})\s*[/-]\s*(\d{4})\s*$")
 _ANO_RE = re.compile(r"(\d{4})")
 # Limite dado só ao ano, trimestre ou mês: AAAA, AAAA-Qn/AAAAQn (como no
 # pandas) ou AAAA-MM. Ver ``_fim_do_periodo``.
@@ -109,6 +114,7 @@ _MESES = {
     "dezembro": 12,
 }
 _TRIMESTRES_ANO = 4
+_SEMESTRES_ANO = 2
 _MESES_ANO = 12
 
 
@@ -132,13 +138,15 @@ def sem_acentos(texto: object) -> str:
 
 
 # Cascata de interpretações por ordem de prioridade: os vários retornos são o desenho.
-# ruff: ignore[complex-structure, too-many-return-statements]
+# ruff: ignore[complex-structure, too-many-return-statements, too-many-branches]
 def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaTType:
     """Converte uma chave temporal do INE numa data (primeiro dia do período).
 
     Usa primeiro ``categ_ord`` (AAAAMMDD), quando disponível, por ser inequívoco.
     Caso contrário interpreta o código ou o rótulo, aceitando dados anuais,
-    trimestrais e mensais.
+    semestrais, trimestrais e mensais. Um intervalo de anos (``2014 / 2015``,
+    como o ano letivo) fica por interpretar (``pd.NaT``): sem a ``categ_ord``
+    (``20140901``) não se sabe em que mês começa.
 
     Args:
         chave: Código («S3A200501») ou rótulo («Janeiro de 2005») do período.
@@ -155,9 +163,13 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
             return pd.Timestamp(year=ano_o, month=max(mes_o, 1), day=max(dia_o, 1))
 
     texto = str(chave)
+    # Um intervalo de anos não é AAAA-MM ('2023/20' dava o mês 20) nem o ano
+    # 2023 em janeiro: o mês de início é desconhecido, fica NaT.
+    if _INTERVALO_ANOS_RE.match(texto):
+        return pd.NaT
     # 2) AAAA<sep>MM (ex. o '2019-03' em 'S7M2019-03').
     m = _CODIGO_MES_RE.search(texto)
-    if m:
+    if m and 1 <= int(m.group(2)) <= _MESES_ANO:
         return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
 
     sa = sem_acentos(texto)
@@ -169,6 +181,14 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
         if 1 <= trimestre <= _TRIMESTRES_ANO:
             return pd.Timestamp(
                 year=int(ano.group(1)), month=(trimestre - 1) * 3 + 1, day=1
+            )
+    # Rótulo semestral (ex. '2.º Semestre de 2024'): janeiro ou julho.
+    ms = _SEMESTRE_RE.search(sa)
+    if ms and ano:
+        semestre = int(ms.group(1))
+        if 1 <= semestre <= _SEMESTRES_ANO:
+            return pd.Timestamp(
+                year=int(ano.group(1)), month=(semestre - 1) * 6 + 1, day=1
             )
     # 4) Rótulo mensal em português (ex. 'Maio de 2026').
     if ano:
@@ -679,7 +699,8 @@ class INEClient:
                 ``periodo`` (Timestamp), ``periodo_label``, os campos de dimensão
                 originais (``geocod``/``geodsg``, ``dim_N``/``dim_N_t``),
                 ``sinal_conv`` (se existir) e ``valor`` (numérico); ou o formato
-                tidy acima. Vazio se não houver dados.
+                tidy acima. Vazio se não houver dados. Uma dimensão de ``dims``
+                com uma lista vazia dá ``ValueError``.
         """
         df = self._obter_pandas(
             varcd,
@@ -714,6 +735,7 @@ class INEClient:
         """
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
+        _validar_dims(dims)
         # A metainformação vem no mesmo idioma dos dados: os rótulos dos
         # períodos ('Janeiro de 2005' / 'January 2005') ligam-se por texto.
         md = metadados or self.metadados(varcd, lang=lang)
@@ -1091,6 +1113,27 @@ def _como_lista(x: object) -> list[Any]:
     if x is None:
         return []
     return x if isinstance(x, list) else [x]
+
+
+def _validar_dims(dims: Mapping[int, str | Sequence[str]] | None) -> None:
+    """Recusa uma dimensão de ``dims`` sem nenhum código.
+
+    Uma lista vazia seguia como ``Dim3=`` e o servidor devolvia todas as
+    categorias (na dimensão 1, não se pedia nenhum período).
+
+    Args:
+        dims: Filtros por dimensão, como em :meth:`INEClient.obter`.
+
+    Raises:
+        ValueError: Se uma dimensão tiver uma lista (ou texto) vazia.
+    """
+    for num, cods in (dims or {}).items():
+        if isinstance(cods, (str, list, tuple, set)) and not cods:
+            msg = (
+                f"dims[{num}] está vazio; indique pelo menos um código "
+                "ou omita a dimensão"
+            )
+            raise ValueError(msg)
 
 
 def _juntar(cods: str | Iterable[object]) -> str:
