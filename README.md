@@ -318,7 +318,15 @@ If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
 
 > Morão, H. (2026). *ine-pt-api* (version 0.4.0). https://github.com/hmorao95/ine-pt-api
 
-## License
+## Data and terms
 
-MIT. See [LICENSE](LICENSE). The statistics are published by Statistics
-Portugal (INE). This project is not affiliated with or endorsed by INE.
+The MIT License covers this code only, not the data. The statistics are
+published by Statistics Portugal (INE). INE lists its datasets on the national
+open-data portal under CC BY 4.0
+(<https://dados.gov.pt/pt/organizations/instituto-nacional-de-estatistica/>,
+checked 5 December 2026). Credit the source clearly, for example "Source:
+Statistics Portugal (INE), www.ine.pt", and state any changes you make. INE's
+own copyright page
+(<https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_direitos_autor>) was down
+for maintenance on that date; check it for the current conditions. This
+repository ships no data. Not affiliated with or endorsed by INE.

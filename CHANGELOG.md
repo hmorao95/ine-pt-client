@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - wrapkit is now pinned at
   [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
   v0.2.10), for `RateLimit`, the shared `Throttle` and `Retry-After` handling.
+- README: the "License" section is now "Data and terms". The MIT License
+  covers the code only; INE's datasets are CC BY 4.0 on dados.gov.pt (checked
+  2026-12-05), with the credit line to use.
 
 ## [0.4.0] - 2026-12-01
 
