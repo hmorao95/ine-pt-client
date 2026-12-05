@@ -1,14 +1,16 @@
 [project]
 name = "ine-pt-api"
-version = "0.4.0"
+version = "0.5.0"
 description = "A typed Python client for the Statistics Portugal (INE) JSON indicator API."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Hugo Morão", email = "132693995+hmorao95@users.noreply.github.com" }]
 keywords = ["statistics", "portugal", "ine", "instituto nacional de estatistica", "open data"]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering",
@@ -54,14 +56,10 @@ typing = [
     "types-requests>=2.31",
     "ty>=0.0.1a1",
 ]
-# Python 3.12+ only: the PyData theme pulls in soupsieve (through
-# beautifulsoup4), whose patched releases (>= 4.0) need Python >= 3.11.5.
-# Without the markers the lock keeps vulnerable soupsieve 2.10 for 3.10 and
-# 3.11. The docs are built on 3.12, locally and in CI.
 docs = [
-    "sphinx>=7.3; python_version >= '3.12'",
-    "pydata-sphinx-theme>=0.15; python_version >= '3.12'",
-    "myst-parser>=3.0; python_version >= '3.12'",
+    "sphinx>=7.3",
+    "pydata-sphinx-theme>=0.15",
+    "myst-parser>=3.0",
 ]
 
 [tool.uv]
@@ -113,7 +111,7 @@ exclude = ["examples"]
 # ruff
 # --------------------------------------------------------------------------- #
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 line-length = 88
 indent-width = 4

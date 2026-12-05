@@ -12,7 +12,7 @@ jobs:
     env:
       # Every uv command in the job uses this Python. Without it, a plain
       # `uv run` rebuilds .venv on the .python-version pin (3.12).
-      UV_PYTHON: "3.10"
+      UV_PYTHON: "3.12"
     steps:
       - uses: actions/checkout@v7
 
@@ -22,10 +22,10 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
-        run: uv python install 3.10
+        run: uv python install 3.12
 
       - name: Install dependencies
-        run: uv sync --frozen --python 3.10
+        run: uv sync --frozen --python 3.12
 
       - name: Check the interpreter
         run: uv run python -c "import os, sys; want = os.environ['UV_PYTHON']; got = '%d.%d' % sys.version_info[:2]; assert got == want, (got, want)"
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.12", "3.13"]
     env:
       # As in `quality`: keep `uv run` on the matrix Python.
       UV_PYTHON: ${{ matrix.python-version }}

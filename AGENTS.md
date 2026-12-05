@@ -47,15 +47,11 @@ Managed with [uv](https://docs.astral.sh/uv/). One command:
 uv sync
 ```
 
-`.python-version` pins the local environment to 3.12, the oldest Python that
-reads `.pth` files as UTF-8. On Windows, 3.10 and 3.11 read them in the ANSI
-code page, so the editable install breaks when the clone's path has non-ASCII
-characters. The supported floor is still 3.10, and CI keeps it covered: the
-lint and type jobs run on 3.10 and the tests on 3.10 to 3.13. Each job sets
-`UV_PYTHON` to stay on its version. Keep that variable: a `--python` flag on
-`uv sync` lasts only until the next plain `uv run`, which reads
-`.python-version` and rebuilds `.venv` on 3.12. The lock picks pandas 2.3 on
-3.10 and pandas 3 from 3.11, so a local run checks pandas 3 and CI checks both.
+`.python-version` pins the local environment to 3.12, the supported floor. CI
+runs the lint and type jobs on 3.12 and the tests on 3.12 and 3.13; each job
+sets `UV_PYTHON` to stay on its version. Keep that variable: a `--python` flag
+on `uv sync` lasts only until the next plain `uv run`, which reads
+`.python-version` and rebuilds `.venv` on 3.12.
 
 Run anything through `uv run` (the console script lives in `.venv`):
 

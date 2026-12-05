@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Python 3.12 is now the minimum supported version (3.10
+  reached end of life in October 2026); 3.10 and 3.11 users keep the last
+  release that supports them.
+- Lock refreshed; soupsieve 4.x (security fixes).
 - The client now enforces the providers' request limits, stated in the README
   under "Request limits". INE publishes 15–20 requests per second per IP
   (`LIMITE_INE`, 15 per second); dados.gov.pt publishes none, so `procurar`

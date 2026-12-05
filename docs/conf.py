@@ -6,9 +6,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-# Import the package from src/ for autodoc. The editable install alone is not
-# enough everywhere: Python 3.10 decodes .pth files with the locale encoding, so
-# on Windows a checkout path with non-ASCII characters breaks it.
+# Import the package from src/ for autodoc.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 project = "ine-pt-api"

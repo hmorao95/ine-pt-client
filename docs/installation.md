@@ -1,6 +1,6 @@
 # Installation
 
-Requires Python 3.10 or newer. The distribution is `ine-pt-api`; the import
+Requires Python 3.12 or newer. The distribution is `ine-pt-api`; the import
 name is `ine`.
 
 The package is not on PyPI yet. You need [git](https://git-scm.com/downloads)

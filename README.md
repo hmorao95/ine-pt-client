@@ -1,7 +1,7 @@
 # ine-pt-api
 
 [![CI](https://github.com/hmorao95/ine-pt-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-pt-api/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
@@ -63,16 +63,10 @@ uv add "ine-pt-api @ git+https://github.com/hmorao95/ine-pt-api.git"
 ```
 
 The distribution is `ine-pt-api`; the import name is `ine`. Requires Python
-3.10 or newer. No API key or other secret is needed.
+3.12 or newer. No API key or other secret is needed.
 
 In a clone, `uv sync` uses Python 3.12 (set in `.python-version`; uv downloads
-it if needed). Avoid 3.10 and 3.11 there on Windows if the clone's path has
-non-ASCII characters, such as `C:\Users\João\...`. Those versions read the
-editable install's `.pth` file in the ANSI code page, so the path comes out
-garbled and `import ine` fails with `ModuleNotFoundError`. On 3.10, setting
-the environment variable `PYTHONUTF8=1` fixes it. On 3.11 it does not, so move
-the clone to an ASCII-only path or set `PYTHONPATH=src`. Installs with
-`uv add` are not editable and are not affected.
+it if needed).
 
 ## Usage
 
@@ -316,7 +310,7 @@ by CAE division.
 
 If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *ine-pt-api* (version 0.4.0). https://github.com/hmorao95/ine-pt-api
+> Morão, H. (2026). *ine-pt-api* (version 0.5.0). https://github.com/hmorao95/ine-pt-api
 
 ## Data and terms
 

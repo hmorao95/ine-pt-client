@@ -44,7 +44,7 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -68,8 +68,6 @@ if TYPE_CHECKING:
 # DEBUG: cada pedido, o estado HTTP e o tempo, cada bloco e cada pausa; INFO: um
 # resumo por série obtida. A API é pública: não há chave a esconder.
 logger = package_logger("ine")
-
-_T = TypeVar("_T")
 
 # --------------------------------------------------------------------------- #
 # Constantes
@@ -303,7 +301,7 @@ def to_number(serie: pd.Series) -> pd.Series:
     return pd.to_numeric(s, errors="coerce")
 
 
-def _blocos(seq: Sequence[_T], n: int) -> Iterator[list[_T]]:
+def _blocos[T](seq: Sequence[T], n: int) -> Iterator[list[T]]:
     """Divide uma sequência em blocos consecutivos de tamanho ``n``.
 
     Args:
