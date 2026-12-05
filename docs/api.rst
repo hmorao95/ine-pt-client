@@ -53,6 +53,16 @@ Constants
    Default response language of :class:`ine.INEClient` (``"PT"``; ``"EN"``
    also works).
 
+.. data:: ine.LIMITE_INE
+
+   INE's published request limit, a ``wrapkit.http.RateLimit``: 15 requests
+   per second (the page says 15–20). Every client keeps within it.
+
+.. data:: ine.LIMITE_CATALOGO
+
+   The rate used for dados.gov.pt, which publishes no limit: 1 request per
+   second.
+
 .. data:: ine.__version__
 
    The package version.

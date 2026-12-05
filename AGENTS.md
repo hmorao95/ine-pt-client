@@ -102,9 +102,13 @@ Portuguese words that codespell mistakes for English typos go in
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
   `EM`). A malformed API response is a `ValueError` (documented and tested).
 - **HTTP**: every request goes through the single `INEClient._get` choke point,
-  which forces UTF-8 and enforces `intervalo_min` between requests; the session
-  retries 429/5xx with exponential backoff. The catalogue search (`procurar`,
-  dados.gov.pt) goes through it too.
+  which forces UTF-8 and calls wrapkit's `get_with_retries` (429/5xx, exponential
+  backoff, `Retry-After` honoured) with one wrapkit `Throttle` per host:
+  `LIMITE_INE` (15 req/s, INE's published minimum) and `LIMITE_CATALOGO`
+  (1 req/s, no published limit), keyed by host so clients share the budget.
+  `intervalo_min` may only slow INE down. The catalogue search (`procurar`,
+  dados.gov.pt) goes through it too. Tests reset the shared throttle state
+  (`tests/conftest.py`).
   Tests replace that method; never hit the network in the default test run.
 - **Statelessness**: the client keeps no cache; incremental caching is the
   caller's job.

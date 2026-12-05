@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The client now enforces the providers' request limits, stated in the README
+  under "Request limits". INE publishes 15–20 requests per second per IP
+  (`LIMITE_INE`, 15 per second); dados.gov.pt publishes none, so `procurar`
+  keeps to 1 per second (`LIMITE_CATALOGO`). Each host has one budget shared by
+  every `INEClient` in the process.
+- `intervalo_min` may only slow INE down: a value below 1/15 s raises
+  `wrapkit.http.RateLimitError`, and `0` or `None` now mean INE's limit instead
+  of switching the spacing off. The default (0.5 s) is unchanged. The
+  catalogue waits at least 1 s between requests (it used to share the 0.5 s).
+- Retries use wrapkit's `get_with_retries` instead of a urllib3 `Retry` on the
+  session: each attempt waits its turn at the throttle (urllib3 retried
+  outside it, the first retry at once), and a numeric `Retry-After` up to 120 s
+  is honoured in full; a longer one is not retried. They now also apply to a
+  `session` passed in. `backoff` is the first wait in seconds, doubled per
+  retry. `urllib3` is no longer a direct dependency.
+- wrapkit is now pinned at
+  [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
+  v0.2.10), for `RateLimit`, the shared `Throttle` and `Retry-After` handling.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

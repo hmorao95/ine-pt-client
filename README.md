@@ -32,8 +32,9 @@ time series awkward to download. This client hides them:
   (for example "Dado confidencial").
 - Forces UTF-8 on responses (the API does not always declare it) and retries
   transient errors (429, 5xx) with exponential backoff.
-- Spaces requests at least `intervalo_min` seconds apart (0.5 by default), so
-  a loop of metadata calls cannot hammer INE's API.
+- Keeps within INE's published request limit, and spaces requests at least
+  `intervalo_min` seconds apart (0.5 by default), so a loop of metadata calls
+  cannot hammer INE's API (see [Request limits](#request-limits)).
 - Finds indicator codes by text (`procurar`) through the national open-data
   catalogue, [dados.gov.pt](https://dados.gov.pt), where INE publishes each
   indicator with its code. INE's own API has no search.
@@ -219,6 +220,37 @@ like `17`, are turned into text as before). This works with `--dims X`,
 
 The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
 [--fim ...] [--lang ...]`, still works: it runs `inspecionar`.
+
+## Request limits
+
+INE asks for at most 15–20 requests per second per IP address
+([API page](https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_api_db&INST=779839468&xlang=en),
+read 5 December 2026). Above that it answers HTTP 429, and it may block the
+address for hours or days until a manual unblock. dados.gov.pt, used only by
+`procurar`, publishes no limit; this client uses 1 request per second there.
+
+The client enforces both limits with spacing between requests, one budget per
+host shared by every `INEClient` in the process:
+
+- INE: at least `intervalo_min` seconds between requests (0.5 by default, so
+  2 per second), never less than 1/15 s (`LIMITE_INE`).
+- dados.gov.pt: at least 1 s (`LIMITE_CATALOGO`), or `intervalo_min` if that
+  is longer.
+
+Every attempt waits its turn, retries included. Retries cover 429 and 5xx with
+exponential backoff; a numeric `Retry-After` up to 120 s is waited out in full,
+and a longer one is not retried. Neither API has a daily quota.
+
+To slow down, raise `intervalo_min`:
+
+```python
+cliente = INEClient(intervalo_min=2.0)  # one request every 2 s
+```
+
+A value faster than INE's limit (`intervalo_min` below 1/15 s) raises
+`wrapkit.http.RateLimitError`. `0` and `None` mean "INE's limit" and no longer
+switch the spacing off. The limits are counted per IP address by the servers,
+but enforced here per process: separate processes do not coordinate.
 
 ## Logging
 

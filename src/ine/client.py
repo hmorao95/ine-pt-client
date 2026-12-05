@@ -45,12 +45,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
+from urllib.parse import urlsplit
 
 import pandas as pd
 import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 from wrapkit.frames import as_polars, empty_tidy, tidy_frame
+from wrapkit.http import RateLimit, RetryPolicy, Throttle, get_with_retries
 from wrapkit.incremental import key_strings
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
@@ -83,6 +83,22 @@ DEFAULT_LANG = "PT"
 # como conjunto de dados, com o varcd nos URLs dos recursos; é a pesquisa por
 # texto que a API do INE não tem. Ver ``INEClient.procurar``.
 CATALOGO_URL = "https://dados.gov.pt/api/1/datasets/"
+
+# Limites de pedidos, um por servidor. O INE publica 15 a 20 pedidos por segundo
+# por IP, responde 429 acima disso e pode bloquear o IP; o cliente usa o valor
+# mais baixo. O dados.gov.pt não publica limite: o cliente fica-se por 1 por
+# segundo. Nenhum cliente pode ir mais depressa (ver ``INEClient``).
+LIMITE_INE = RateLimit(
+    requests_per_second=15,
+    source=(
+        "https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_api_db"
+        "&INST=779839468&xlang=en (lido 2026-12-05)"
+    ),
+)
+LIMITE_CATALOGO = RateLimit(
+    requests_per_second=1,
+    source="dados.gov.pt: sem limite publicado; valor por omissão do cliente",
+)
 # Identificador da organização «Instituto Nacional de Estatística» no catálogo.
 CATALOGO_ORG_INE = "5ae97fa2c8d8c915d5faa3c0"
 # Colunas devolvidas por ``procurar``.
@@ -404,14 +420,22 @@ class INEClient:
         pausa: Segundos entre pedidos no modo rápido (vários períodos por pedido).
         pausa_lento: Segundos entre pedidos no modo lento (período a período).
         tam_bloco: Períodos por pedido (Dim1 separados por vírgula).
-        tentativas: Número de retentativas em erros transitórios.
-        backoff: Fator de espera exponencial entre retentativas.
+        tentativas: Número de retentativas em erros transitórios (429, 5xx).
+        backoff: Primeira espera, em segundos, entre retentativas; duplica a
+            cada nova tentativa. Um ``Retry-After`` do servidor manda.
         session: Sessão ``requests`` a reutilizar; se None, cria uma.
-        intervalo_min: Mínimo de segundos entre o início de dois pedidos
-            consecutivos deste cliente, em todos os pontos de acesso (dados,
-            metainformação e catálogo). Protege a API de ciclos rápidos, por
-            exemplo ``titulo`` sobre muitos códigos, que o INE pode cortar
-            temporariamente. Zero desliga o limite.
+        intervalo_min: Mínimo de segundos entre o início de dois pedidos ao INE
+            (dados e metainformação). Protege a API de ciclos rápidos, por
+            exemplo ``titulo`` sobre muitos códigos. Pode ser maior, nunca
+            menor do que o limite do INE (``LIMITE_INE``, 1/15 s); ``0`` ou
+            ``None`` usam esse limite e já não desligam o espaçamento. O
+            catálogo (dados.gov.pt) espera pelo menos 1 s (``LIMITE_CATALOGO``),
+            ou ``intervalo_min`` se for maior. Todos os clientes do mesmo
+            processo partilham o orçamento de cada servidor.
+
+    Raises:
+        RateLimitError: Se ``intervalo_min`` pedir mais pedidos por segundo do
+            que o limite do INE permite.
     """
 
     # Parâmetros HTTP independentes, todos com valor por omissão.
@@ -427,7 +451,7 @@ class INEClient:
         backoff: float = 2.0,
         session: requests.Session | None = None,
         *,
-        intervalo_min: float = 0.5,
+        intervalo_min: float | None = 0.5,
     ) -> None:
         """Guarda a configuração e cria (ou reutiliza) a sessão HTTP."""
         self.lang = lang
@@ -436,35 +460,34 @@ class INEClient:
         self.pausa_lento = pausa_lento
         self.tam_bloco = tam_bloco
         self.intervalo_min = intervalo_min
-        self.session = session or self._make_session(tentativas, backoff)
+        self.session = session or requests.Session()
+        # Retenta 429 e 5xx com espera exponencial; cada tentativa passa pelo
+        # limitador e um Retry-After do servidor é cumprido por inteiro.
+        self.retry = RetryPolicy(
+            max_retries=tentativas,
+            statuses=frozenset({429, 500, 502, 503, 504}),
+            backoff=backoff,
+        )
+        # Um limitador por servidor, com o servidor como chave: todos os clientes
+        # do processo partilham o mesmo orçamento. Um intervalo mais rápido do
+        # que o limite levanta RateLimitError aqui.
+        por_segundo = 1.0 / intervalo_min if intervalo_min else None
+        self._limitadores = {
+            "www.ine.pt": Throttle(
+                por_segundo, logger, limit=LIMITE_INE, key="www.ine.pt"
+            ),
+            # O catálogo só herda o intervalo_min quando este é mais lento.
+            "dados.gov.pt": Throttle(
+                por_segundo if por_segundo and por_segundo < 1 else None,
+                logger,
+                limit=LIMITE_CATALOGO,
+                key="dados.gov.pt",
+            ),
+        }
         # Modo de pedido detetado no primeiro bloco de cada série (ver _pedir_blocos).
         self._modo_multi: bool | None = None
-        # Instante (time.monotonic) do último pedido, para o intervalo mínimo.
-        self._ultimo_pedido: float | None = None
 
     # -- HTTP ------------------------------------------------------------- #
-
-    @staticmethod
-    def _make_session(tentativas: int, backoff: float) -> requests.Session:
-        """Cria uma sessão HTTP com retentativas e backoff exponencial.
-
-        Args:
-            tentativas: Número de retentativas em erros transitórios.
-            backoff: Fator de espera exponencial entre retentativas.
-
-        Returns:
-            requests.Session: Sessão com o adaptador de retentativas montado.
-        """
-        # Retenta em erros transitórios (429 e 5xx) com espera exponencial.
-        retry = Retry(
-            total=tentativas,
-            backoff_factor=backoff,
-            status_forcelist=(429, 500, 502, 503, 504),
-            allowed_methods=("GET",),
-        )
-        session = requests.Session()
-        session.mount("https://", HTTPAdapter(max_retries=retry))
-        return session
 
     def _get(self, url: str, params: dict[str, Any]) -> str:
         # O erro HTTP vem de `raise_for_status`, não de um `raise` explícito.
@@ -481,14 +504,23 @@ class INEClient:
         Raises:
             requests.HTTPError: Se o servidor devolver um estado de erro.
         """
-        self._respeitar_intervalo()
         # Regista o endpoint (último segmento não vazio do URL) e os parâmetros.
         endpoint = url.rstrip("/").rsplit("/", 1)[-1]
         logger.debug(
             "GET %s %s", endpoint, "&".join(f"{k}={v}" for k, v in params.items())
         )
         inicio = time.monotonic()
-        resp = self.session.get(url, params=params, timeout=self.timeout)
+        # Cada tentativa (também as retentativas) espera pelo limitador do servidor.
+        resp = get_with_retries(
+            self.session,
+            url,
+            policy=self.retry,
+            throttle=self._limitador(url),
+            logger=logger,
+            label=endpoint,
+            params=params,
+            timeout=self.timeout,
+        )
         logger.debug(
             "HTTP %s de %s em %.2fs",
             resp.status_code,
@@ -500,16 +532,18 @@ class INEClient:
         resp.encoding = "utf-8"
         return resp.text
 
-    def _respeitar_intervalo(self) -> None:
-        """Espera o que faltar para cumprir ``intervalo_min`` desde o último pedido.
+    def _limitador(self, url: str) -> Throttle:
+        """Devolve o limitador do servidor de ``url``.
 
-        Conta a partir do início do pedido anterior, por isso as pausas próprias
-        de ``_pedir_blocos`` já contam para o intervalo e não se somam a ele.
+        Args:
+            url: Endereço do pedido.
+
+        Returns:
+            Throttle: O do dados.gov.pt para o catálogo; o do INE para o resto.
         """
-        if self.intervalo_min > 0 and self._ultimo_pedido is not None:
-            falta = self.intervalo_min - (time.monotonic() - self._ultimo_pedido)
-            self._pausar(falta)
-        self._ultimo_pedido = time.monotonic()
+        if urlsplit(url).hostname == "dados.gov.pt":
+            return self._limitadores["dados.gov.pt"]
+        return self._limitadores["www.ine.pt"]
 
     @staticmethod
     def _pausar(segundos: float) -> None:

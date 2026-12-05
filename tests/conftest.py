@@ -6,11 +6,24 @@ import logging
 from typing import TYPE_CHECKING
 
 import pytest
+from wrapkit import http
 
 from ine.cli import _CLI_HANDLER_FLAG
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def _repor_limitadores() -> None:
+    """Esquece os pedidos que os limitadores partilhados registaram.
+
+    Os limitadores com a mesma chave partilham o último pedido em todo o
+    processo; sem isto, um teste herdaria a espera (ou o relógio falso) do
+    anterior.
+    """
+    # Estado privado do wrapkit: não há API pública para o repor.
+    http._SHARED.clear()
 
 
 @pytest.fixture(autouse=True)

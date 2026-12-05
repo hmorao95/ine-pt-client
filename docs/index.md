@@ -22,8 +22,8 @@ time series awkward to download. This client hides them:
   shared by the author's other wrappers (`tidy=True`) and a polars DataFrame
   (`as_polars=True`).
 - Keeps INE's confidential cells as `NaN`, with the reason in `sinal_conv_desc`.
-- Forces UTF-8 on responses and retries transient errors (429, 5xx) with
-  exponential backoff.
+- Forces UTF-8 on responses, retries transient errors (429, 5xx) with
+  exponential backoff, and keeps within INE's published request limit.
 - Exports to CSV, JSON and Parquet, updates CSV files incrementally, and has a
   [python-fire](https://github.com/google/python-fire) command-line interface.
 

@@ -15,9 +15,8 @@ classifiers = [
 ]
 dependencies = [
     "requests>=2.31.0",
-    "urllib3>=1.26",
     "pandas>=2.2.2",
-    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.10",
+    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.3.1",
     "pyarrow>=15.0",
 ]
 
@@ -96,7 +95,7 @@ skip = "*.lock,.git,.venv,*.csv,*.xlsx,_build"
 # Identifiers, docstrings and output follow INE's Portuguese naming. These are
 # correct Portuguese words (and the acronym INE) that codespell mistakes for
 # English typos.
-ignore-words-list = "anual,argumentos,atual,autor,classe,cliente,comando,comandos,confidencial,datas,erro,erros,fixe,ignora,indx,ine,limite,nome,nomes,prefere,responde,ser,serie,sinal,termo,vai"
+ignore-words-list = "anual,argumentos,atual,autor,classe,cliente,comando,comandos,confidencial,datas,erro,erros,falso,fixe,ignora,indx,ine,limite,nome,nomes,prefere,responde,ser,serie,sinal,termo,vai"
 
 # --------------------------------------------------------------------------- #
 # interrogate (docstring coverage)

@@ -14,10 +14,14 @@ from typing import Any
 
 import pandas as pd
 import pytest
+import requests
+from wrapkit.http import RateLimitError
 
 from ine import (
     BASE_URL,
     CATALOGO_URL,
+    LIMITE_CATALOGO,
+    LIMITE_INE,
     META_URL,
     Categoria,
     Dimensao,
@@ -789,27 +793,40 @@ def test_linha_catalogo_ignora_registos_estranhos() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Intervalo mínimo entre pedidos
+# Limites de pedidos e retentativas
 # --------------------------------------------------------------------------- #
 
 
 class _Resposta:
     """Resposta HTTP mínima, com o que ``INEClient._get`` usa."""
 
-    status_code = 200
-    text = "{}"
     encoding: str | None = None
 
+    def __init__(
+        self,
+        estado: int = 200,
+        texto: str = "{}",
+        cabecalhos: dict[str, str] | None = None,
+    ) -> None:
+        """Guarda o estado, o corpo e os cabeçalhos."""
+        self.status_code = estado
+        self.text = texto
+        self.headers = cabecalhos or {}
+
     def raise_for_status(self) -> None:
-        """Nunca falha: o estado é sempre 200."""
+        """Falha, como o requests, em estados de erro."""
+        if self.status_code >= 400:
+            msg = f"HTTP {self.status_code}"
+            raise requests.HTTPError(msg)
 
 
 class _Sessao:
     """Sessão falsa que conta os pedidos sem tocar na rede."""
 
-    def __init__(self) -> None:
-        """Começa sem pedidos."""
+    def __init__(self, respostas: list[_Resposta] | None = None) -> None:
+        """Começa sem pedidos; serve ``respostas`` por ordem, depois 200."""
         self.registo: list[tuple[str, dict[str, Any], object]] = []
+        self.respostas = list(respostas or [])
 
     @property
     def pedidos(self) -> int:
@@ -817,9 +834,67 @@ class _Sessao:
         return len(self.registo)
 
     def get(self, url: str, params: dict[str, Any], timeout: object) -> _Resposta:
-        """Regista o pedido e devolve uma resposta vazia."""
+        """Regista o pedido e devolve a próxima resposta."""
         self.registo.append((url, params, timeout))
-        return _Resposta()
+        return self.respostas.pop(0) if self.respostas else _Resposta()
+
+
+class _Relogio:
+    """Relógio falso: ``time.sleep`` avança ``time.monotonic`` e fica registado."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Substitui o relógio (o do cliente e o do wrapkit, que é o mesmo)."""
+        self.agora = 100.0
+        self.dormidas: list[float] = []
+        monkeypatch.setattr("ine.client.time.monotonic", lambda: self.agora)
+        monkeypatch.setattr("ine.client.time.sleep", self.dormir)
+        # Esperas exatas nas retentativas, sem a variação aleatória.
+        monkeypatch.setattr("wrapkit.http._jitter", lambda: 1.0)
+
+    def dormir(self, segundos: float) -> None:
+        """Avança o relógio e regista a pausa."""
+        self.dormidas.append(segundos)
+        self.agora += max(segundos, 0.0)
+
+
+def _cliente(sessao: _Sessao, **kwargs: Any) -> INEClient:
+    """Cliente sobre a sessão falsa (que só tem o get que o cliente usa)."""
+    return INEClient(session=sessao, **kwargs)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+
+def test_limites_publicados() -> None:
+    """O INE: 15 pedidos por segundo (o mínimo publicado); o catálogo: 1."""
+    assert LIMITE_INE.requests_per_second == 15
+    assert LIMITE_INE.interval == pytest.approx(1 / 15)
+    assert "ine_api_db" in LIMITE_INE.source
+    assert LIMITE_CATALOGO.interval == pytest.approx(1.0)
+    assert "sem limite publicado" in LIMITE_CATALOGO.source
+
+
+@pytest.mark.parametrize(
+    ("intervalo", "ine", "catalogo"),
+    [
+        (0.5, 0.5, 1.0),  # por omissão: mais lento do que o limite do INE
+        (None, 1 / 15, 1.0),  # None usa o limite, não o desliga
+        (0.0, 1 / 15, 1.0),  # 0 também já não desliga
+        (1 / 15, 1 / 15, 1.0),  # exatamente o limite
+        (2.0, 2.0, 2.0),  # mais lento: vale também para o catálogo
+    ],
+)
+def test_intervalo_respeita_os_limites(
+    intervalo: float | None, ine: float, catalogo: float
+) -> None:
+    """O intervalo pode abrandar, nunca acelerar nem desligar o limite."""
+    cliente = INEClient(intervalo_min=intervalo)
+    assert cliente._limitador(META_URL).interval == pytest.approx(ine)
+    assert cliente._limitador(BASE_URL).interval == pytest.approx(ine)
+    assert cliente._limitador(CATALOGO_URL).interval == pytest.approx(catalogo)
+
+
+def test_intervalo_mais_rapido_que_o_limite_falha() -> None:
+    """Pedir mais de 15 pedidos por segundo ao INE levanta RateLimitError."""
+    with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
+        INEClient(intervalo_min=0.05)
 
 
 @pytest.mark.parametrize(
@@ -827,8 +902,8 @@ class _Sessao:
     [
         # 0,2 s depois do 1.º pedido faltam 0,3 s; 1 s depois não falta nada.
         (0.5, [0.2, 1.0], [0.3]),
-        # Com o limite desligado nunca se espera.
-        (0.0, [0.0, 0.0], []),
+        # Com 0 vale o limite do INE: 1/15 s entre pedidos.
+        (0.0, [0.0, 0.0], [1 / 15, 1 / 15]),
     ],
 )
 def test_intervalo_minimo_entre_pedidos(
@@ -838,24 +913,89 @@ def test_intervalo_minimo_entre_pedidos(
     esperas: list[float],
 ) -> None:
     """Cada pedido espera o que faltar do intervalo mínimo desde o anterior."""
-    relogio = [100.0]
-    dormidas: list[float] = []
-
-    def dormir(segundos: float) -> None:
-        dormidas.append(segundos)
-        relogio[0] += segundos
-
-    monkeypatch.setattr("ine.client.time.monotonic", lambda: relogio[0])
-    monkeypatch.setattr("ine.client.time.sleep", dormir)
+    relogio = _Relogio(monkeypatch)
     sessao = _Sessao()
-    # A sessão falsa só tem o get que o cliente usa.
-    cliente = INEClient(session=sessao, intervalo_min=intervalo)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    cliente = _cliente(sessao, intervalo_min=intervalo)
     cliente._get(META_URL, {"varcd": "1"})
     for passo in passos:
-        relogio[0] += passo
+        relogio.agora += passo
         cliente._get(META_URL, {"varcd": "1"})
     assert sessao.pedidos == 1 + len(passos)
-    assert dormidas == pytest.approx(esperas)
+    assert relogio.dormidas == pytest.approx(esperas)
+
+
+def test_clientes_partilham_o_orcamento_do_servidor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dois clientes no mesmo processo contam para o mesmo limite do INE."""
+    relogio = _Relogio(monkeypatch)
+    _cliente(_Sessao())._get(META_URL, {"varcd": "1"})
+    _cliente(_Sessao())._get(BASE_URL, {"varcd": "1"})
+    assert relogio.dormidas == pytest.approx([0.5])
+
+
+def test_catalogo_tem_limite_proprio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O dados.gov.pt espera 1 s entre pedidos, à parte do INE."""
+    relogio = _Relogio(monkeypatch)
+    cliente = _cliente(_Sessao())
+    cliente._get(CATALOGO_URL, {"q": "x"})
+    cliente._get(META_URL, {"varcd": "1"})  # outro servidor: não espera
+    cliente._get(CATALOGO_URL, {"q": "x"})
+    assert relogio.dormidas == pytest.approx([1.0])
+
+
+def test_paginas_do_catalogo_esperam_pelo_limite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cada página de ``procurar`` passa pelo limitador do catálogo."""
+    relogio = _Relogio(monkeypatch)
+    conjunto = {
+        "title": "x",
+        "resources": [{"url": f"{BASE_URL}?op=2&varcd=0000001"}],
+    }
+    outro = {
+        "title": "y",
+        "resources": [{"url": f"{BASE_URL}?op=2&varcd=0000002"}],
+    }
+    paginas = [
+        _Resposta(texto=json.dumps({"data": [conjunto], "next_page": "p2"})),
+        _Resposta(texto=json.dumps({"data": [outro], "next_page": None})),
+    ]
+    sessao = _Sessao(paginas)
+    df = _cliente(sessao).procurar("x")
+    assert list(df["varcd"]) == ["0000001", "0000002"]
+    assert sessao.pedidos == 2
+    assert relogio.dormidas == pytest.approx([1.0])
+
+
+def test_retentativas_esperam_pelo_limitador(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uma retentativa sem espera própria espera ainda pelo intervalo mínimo."""
+    relogio = _Relogio(monkeypatch)
+    sessao = _Sessao([_Resposta(503), _Resposta(503)])
+    texto = _cliente(sessao, backoff=0.0)._get(META_URL, {"varcd": "1"})
+    assert texto == "{}"
+    assert sessao.pedidos == 3
+    # Cada retentativa: a espera da política (0 s) e o resto do intervalo (0,5 s).
+    assert relogio.dormidas == pytest.approx([0.0, 0.5, 0.0, 0.5])
+
+
+def test_retry_after_e_cumprido(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Um 429 com Retry-After espera o que o servidor pede, por inteiro."""
+    relogio = _Relogio(monkeypatch)
+    sessao = _Sessao([_Resposta(429, cabecalhos={"Retry-After": "45"})])
+    _cliente(sessao)._get(META_URL, {"varcd": "1"})
+    assert sessao.pedidos == 2
+    assert relogio.dormidas == pytest.approx([45.0])
+
+
+def test_erro_persistente_falha(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Esgotadas as retentativas, o erro HTTP chega ao chamador."""
+    relogio = _Relogio(monkeypatch)
+    sessao = _Sessao([_Resposta(500) for _ in range(3)])
+    with pytest.raises(requests.HTTPError, match="500"):
+        _cliente(sessao, tentativas=2, backoff=1.0)._get(META_URL, {"varcd": "1"})
+    assert sessao.pedidos == 3
+    assert relogio.dormidas == pytest.approx([1.0, 2.0])
 
 
 # --------------------------------------------------------------------------- #

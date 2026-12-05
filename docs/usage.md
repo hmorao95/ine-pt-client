@@ -135,23 +135,36 @@ cliente.to_parquet("ipi.parquet", "0011889", inicio="2015-01-01", tidy=True)
 `pyarrow` is a runtime dependency. On the command line, `obter --out x.parquet`
 works as well.
 
-## Pacing, retries and caching
+## Request limits, retries and caching
+
+INE asks for at most 15–20 requests per second per IP address
+([API page](https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_api_db&INST=779839468&xlang=en),
+read 5 December 2026); above that it answers HTTP 429 and may block the address
+for hours or days. dados.gov.pt, used only by `procurar`, publishes no limit;
+the client uses 1 request per second there.
+
+Every request to INE (data and metadata) waits until at least `intervalo_min`
+seconds (default 0.5) have passed since the start of the previous one, and
+never less than 1/15 s ({py:data}`ine.LIMITE_INE`). Catalogue requests wait at
+least 1 s ({py:data}`ine.LIMITE_CATALOGO`), or `intervalo_min` if longer. The
+budget of each host is shared by every client in the process. The pauses
+`obter` already makes between batches count towards it, so downloads are no
+slower; what it stops is a tight loop of `metadados` or `titulo` calls.
+
+```python
+cliente = INEClient(intervalo_min=2.0)  # one request every 2 s
+```
+
+A value faster than INE's limit raises `wrapkit.http.RateLimitError`; `0` and
+`None` mean "INE's limit" and no longer switch the spacing off. Separate
+processes do not share the budget.
 
 The client keeps one HTTP session that forces UTF-8 on responses (the API does
 not always declare it) and retries transient errors (429, 5xx) with exponential
-backoff. It keeps no cache: incremental caching is the caller's job (see
+backoff. Every retry waits its turn too, and a numeric `Retry-After` up to 120 s
+is waited out in full (a longer one is not retried). It keeps no cache:
+incremental caching is the caller's job (see
 {py:meth}`~ine.INEClient.update_csv`).
-
-Every request waits until at least `intervalo_min` seconds (default 0.5) have
-passed since the start of the previous one, on every endpoint: data, metadata
-and the catalogue search. The pauses `obter` already makes between batches
-count towards it, so downloads are no slower; what it stops is a tight loop of
-`metadados` or `titulo` calls. Set it on the client, and pass `0` to switch it
-off:
-
-```python
-cliente = INEClient(intervalo_min=1.0)  # at most one request per second
-```
 
 ## Logging
 
