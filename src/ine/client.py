@@ -1389,7 +1389,7 @@ def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
         pl.DataFrame: Os mesmos dados em polars; um ``ImportError`` que indica o
             extra ``polars`` se o polars não estiver instalado.
     """
-    return as_polars(df, "ine-pt-api")
+    return as_polars(df, "ine-client")
 
 
 # --------------------------------------------------------------------------- #

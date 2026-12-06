@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Published to PyPI as `ine-pt-api`; wrapkit now comes from PyPI (`wrapkit>=0.4,<0.5`).
+- Renamed to `ine-client` (was `ine-pt-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
+
+## [0.5.0] - 2026-12-06
+
+### Changed
+
+- Published to PyPI as `ine-client`; wrapkit now comes from PyPI (`wrapkit>=0.4,<0.5`).
 - **Breaking:** Python 3.12 is now the minimum supported version (3.10
   reached end of life in October 2026); 3.10 and 3.11 users keep the last
   release that supports them.
@@ -29,9 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is honoured in full; a longer one is not retried. They now also apply to a
   `session` passed in. `backoff` is the first wait in seconds, doubled per
   retry. `urllib3` is no longer a direct dependency.
-- wrapkit is now pinned at
-  [v0.3.1](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.1) (was
-  v0.2.10), for `RateLimit`, the shared `Throttle` and `Retry-After` handling.
 - README: the "License" section is now "Data and terms". The MIT License
   covers the code only; INE's datasets are CC BY 4.0 on dados.gov.pt (checked
   2026-12-05), with the credit line to use.
@@ -308,12 +311,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-api/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.4...v0.4.0
-[0.3.4]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.3...v0.3.4
-[0.3.3]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/hmorao95/ine-pt-api/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/hmorao95/ine-pt-api/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/hmorao95/ine-pt-api/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hmorao95/ine-client/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/hmorao95/ine-client/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/hmorao95/ine-client/compare/v0.3.4...v0.4.0
+[0.3.4]: https://github.com/hmorao95/ine-client/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/hmorao95/ine-client/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/hmorao95/ine-client/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/hmorao95/ine-client/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/hmorao95/ine-client/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/hmorao95/ine-client/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/hmorao95/ine-client/releases/tag/v0.1.0

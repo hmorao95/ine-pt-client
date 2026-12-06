@@ -1,5 +1,5 @@
 [project]
-name = "ine-pt-api"
+name = "ine-client"
 version = "0.5.0"
 description = "A typed Python client for the Statistics Portugal (INE) JSON indicator API."
 readme = "README.md"
@@ -26,10 +26,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hmorao95/ine-pt-api"
-Repository = "https://github.com/hmorao95/ine-pt-api"
-Changelog = "https://github.com/hmorao95/ine-pt-api/blob/main/CHANGELOG.md"
-Issues = "https://github.com/hmorao95/ine-pt-api/issues"
+Homepage = "https://github.com/hmorao95/ine-client"
+Repository = "https://github.com/hmorao95/ine-client"
+Changelog = "https://github.com/hmorao95/ine-client/blob/main/CHANGELOG.md"
+Issues = "https://github.com/hmorao95/ine-client/issues"
 "Data source" = "https://www.ine.pt/xportal/xmain?xpid=INE&xpgid=ine_api"
 
 [project.scripts]

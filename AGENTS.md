@@ -5,7 +5,7 @@ may find it useful too.
 
 ## What this is
 
-`ine-pt-api` (import name `ine`, repository `ine-pt-api`) is a small, typed
+`ine-client` (import name `ine`, repository `ine-client`) is a small, typed
 Python client for the Statistics Portugal (INE, Instituto Nacional de
 Estatística) JSON indicator API.
 It reads an indicator's metadata (`pindicaMeta.jsp`) into typed dataclasses,
@@ -150,7 +150,7 @@ committed or shipped in the package.
      (`uv lock`);
   3. commit, push, wait for CI;
   4. `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases publish to PyPI as `ine-pt-api`: publishing a GitHub release runs
+- Releases publish to PyPI as `ine-client`: publishing a GitHub release runs
   `.github/workflows/publish.yml` (also `workflow_dispatch`), which on a release
   checks that the tag, `pyproject` and `CITATION` versions agree, then runs
   `uv build` and `uv publish` through PyPI Trusted Publishing (needs the Trusted

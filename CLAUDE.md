@@ -17,4 +17,4 @@ Key reminders for this repo:
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation, `ine.__version__` and `uv.lock` together.
 - Citation and data terms: keep `CITATION.cff`, the README citation and the README
-  "Data and terms" section up to date; never commit or ship INE data.
+  "Data and terms" section up to date; commit or ship nothing that INE's terms forbid redistributing.

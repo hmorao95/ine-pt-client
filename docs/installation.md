@@ -1,22 +1,22 @@
 # Installation
 
-Requires Python 3.12 or newer. The distribution is `ine-pt-api`; the import
+Requires Python 3.12 or newer. The distribution is `ine-client`; the import
 name is `ine`.
 
 Install it from PyPI:
 
 ```bash
-uv add ine-pt-api
+uv add ine-client
 # or
-pip install ine-pt-api
+pip install ine-client
 ```
 
 `as_polars=True` needs the optional `polars` extra:
 
 ```bash
-uv add "ine-pt-api[polars]"
+uv add "ine-client[polars]"
 # or
-pip install "ine-pt-api[polars]"
+pip install "ine-client[polars]"
 ```
 
 ## No API key

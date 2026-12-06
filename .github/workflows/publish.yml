@@ -1,6 +1,6 @@
 name: Publish
 
-# Publishes to PyPI as ine-pt-api when a GitHub release is published (or by hand
+# Publishes to PyPI as ine-client when a GitHub release is published (or by hand
 # with workflow_dispatch). Uses PyPI Trusted Publishing (OIDC), so no token is
 # stored; the Trusted Publisher and the `pypi` environment must exist.
 on:

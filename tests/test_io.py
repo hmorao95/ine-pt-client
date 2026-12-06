@@ -110,7 +110,7 @@ def test_as_polars_sem_polars(
 ) -> None:
     """Sem polars instalado, a mensagem diz como instalar o extra."""
     monkeypatch.setitem(sys.modules, "polars", None)
-    with pytest.raises(ImportError, match=r"ine-pt-api\[polars\]"):
+    with pytest.raises(ImportError, match=r"ine-client\[polars\]"):
         cliente.obter("0011889", as_polars=True)
 
 
