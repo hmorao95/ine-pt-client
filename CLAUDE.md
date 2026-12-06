@@ -16,3 +16,5 @@ Key reminders for this repo:
 - Keep code identifiers, docstrings and CLI output in Portuguese (INE's naming).
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation, `ine.__version__` and `uv.lock` together.
+- Citation and data terms: keep `CITATION.cff`, the README citation and the README
+  "Data and terms" section up to date; never commit or ship INE data.

@@ -129,6 +129,14 @@ Portuguese words that codespell mistakes for English typos go in
   group installs only on Python 3.12+, so that the lock never holds a
   vulnerable soupsieve (see the comment in `pyproject.toml`).
 
+## Citation and data terms
+
+Keep `CITATION.cff` and the README citation in step with each release (the
+author e-mail is the GitHub no-reply address), and keep the README "Data and
+terms" section true: the MIT License covers the code only, INE's CC BY 4.0
+credit line is stated, and nothing that INE's terms forbid redistributing is
+committed or shipped in the package.
+
 ## Git and releases
 
 - Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
