@@ -33,10 +33,11 @@ Layout:
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-pinned by git tag in `pyproject.toml`: CLI logging and the `main()` runner
+from PyPI (`wrapkit>=0.4,<0.5` in `pyproject.toml`): CLI logging and the `main()` runner
 (given the Portuguese `Erro` / `Comando falhou` texts), Fire's code parsing,
 the tidy shape, polars conversion and Parquet writing. Fix shared bugs there,
-release a tag, then bump the pin here. The HTTP session, the end-of-period rule
+release it to PyPI, then raise the bound
+here. The HTTP session, the end-of-period rule
 (`fim` is the last day, inclusive) and the incremental helpers stay here.
 
 ## Setup
@@ -141,9 +142,8 @@ Portuguese words that codespell mistakes for English typos go in
      (`uv lock`);
   3. commit, push, wait for CI;
   4. `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Publishing is manual: a published GitHub release no longer publishes to PyPI
-  (the package is not on PyPI yet). Run the Publish workflow
-  (`.github/workflows/publish.yml`: uv build + `uv publish` via PyPI Trusted
-  Publishing, no token) by hand once a Trusted Publisher exists.
-  The name `ine-pt-api` may not be available on PyPI: settle the PyPI name
-  first.
+- Releases publish to PyPI as `ine-pt-api`: publishing a GitHub release runs
+  `.github/workflows/publish.yml` (also `workflow_dispatch`), which on a release
+  checks that the tag, `pyproject` and `CITATION` versions agree, then runs
+  `uv build` and `uv publish` through PyPI Trusted Publishing (needs the Trusted
+  Publisher and the `pypi` environment).

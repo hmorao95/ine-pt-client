@@ -6,8 +6,8 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
-[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
 A typed Python client for the **Statistics Portugal (INE, Instituto Nacional
 de Estatística)** JSON indicator API.
@@ -34,7 +34,7 @@ time series awkward to download. This client hides them:
   transient errors (429, 5xx) with exponential backoff.
 - Keeps within INE's published request limit, and spaces requests at least
   `intervalo_min` seconds apart (0.5 by default), so a loop of metadata calls
-  cannot hammer INE's API (see [Request limits](#request-limits)).
+  cannot hammer INE's API (see Request limits).
 - Finds indicator codes by text (`procurar`) through the national open-data
   catalogue, [dados.gov.pt](https://dados.gov.pt), where INE publishes each
   indicator with its code. INE's own API has no search.
@@ -47,26 +47,14 @@ INE's own naming (`obter` = fetch, `periodo` = period, `valor` = value).
 
 ## Installation
 
-You need [git](https://git-scm.com/downloads) and
-[uv](https://docs.astral.sh/uv/) installed.
-
 ```bash
-git clone https://github.com/hmorao95/ine-pt-api.git
-cd ine-pt-api
-uv sync
-```
-
-To use it from another uv project instead:
-
-```bash
-uv add "ine-pt-api @ git+https://github.com/hmorao95/ine-pt-api.git"
+uv add ine-pt-api
+# or
+pip install ine-pt-api
 ```
 
 The distribution is `ine-pt-api`; the import name is `ine`. Requires Python
 3.12 or newer. No API key or other secret is needed.
-
-In a clone, `uv sync` uses Python 3.12 (set in `.python-version`; uv downloads
-it if needed).
 
 ## Usage
 
@@ -153,7 +141,9 @@ sorted by the dimension columns, then `date`.
 an optional extra:
 
 ```bash
-uv add "ine-pt-api[polars] @ git+https://github.com/hmorao95/ine-pt-api.git"
+uv add "ine-pt-api[polars]"
+# or
+pip install "ine-pt-api[polars]"
 ```
 
 ### Incremental updates
@@ -288,7 +278,7 @@ artifact of the run; it is not deployed.
 
 ## Development
 
-See [AGENTS.md](AGENTS.md) for the quality gate (ruff, codespell, deptry,
+See AGENTS.md for the quality gate (ruff, codespell, deptry,
 interrogate, strict mypy, ty, pytest and the docs build), which CI runs on
 every push. The tests replace `INEClient._get` with a fake API that serves JSON
 in the real `pindica` / `pindicaMeta` format, so they never call the API. One
@@ -308,7 +298,7 @@ by CAE division.
 
 ## Citation
 
-If you use this package, please cite it (see [CITATION.cff](CITATION.cff)):
+If you use this package, please cite it (see CITATION.cff):
 
 > Morão, H. (2026). *ine-pt-api* (version 0.5.0). https://github.com/hmorao95/ine-pt-api
 
