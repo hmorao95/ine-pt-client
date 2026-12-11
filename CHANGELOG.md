@@ -11,6 +11,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renamed to `ine-client` (was `ine-pt-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
 
+### Fixed
+
+- **Behaviour change:** INE's error answers now raise `ValueError` with INE's
+  message. INE rejects a request with HTTP 200 and
+  `{"Sucesso": {"Falso": [{"Msg": ..., "Cod": ...}]}}`, for example for an
+  indicator code that does not exist or a period or category code that is
+  not valid. `metadados`, `titulo`, `periodos`, `obter` and `obter_bruto`
+  used to treat these as "no data": they returned empty results and the CLI
+  exited 0. Now the CLI prints one `Erro: ...` line and exits 1. A wrong
+  category code also fails at the first request. Before, it sent `obter` down
+  the period-by-period path for the whole series, which took more than 5
+  minutes on a live run. A valid query with no data still returns an empty
+  DataFrame.
+- The period-by-period fallback no longer skips the first period of a block.
+  It used to request only `bloco[1:]` when the first multi-period request
+  came back empty. A block with no data now requests every one of its
+  periods, and the next block tests the request mode again instead of
+  switching the whole series to the slow mode.
+- `obter(..., inicio=..., fim=...)` returns an empty DataFrame when no request
+  returns rows. Before, it raised `KeyError: 'periodo'`.
+- `update_csv` and `new_observations` no longer crash with `IndexError` when
+  the fresh fetch is empty in the default (non-tidy) shape, for example for a
+  window with no published period yet. They return an empty frame and leave
+  the file untouched.
+- Revisions to convention signs are no longer missed when the sign column is
+  missing from one side. A `sinal_conv` that INE removes (a `Po` dropped from
+  an unchanged value) or adds to an unchanged value now counts as a revision,
+  and the CSV then shows the new state.
+- Codes given as a tuple or a set (in `dims`, and in `--dims '{3: {17, 20}}'`
+  on the CLI) are sent as a list of codes, sets in sorted order. Before, they
+  were sent as their Python repr and matched nothing.
+- On Windows, CLI output redirected to a file or a pipe is now UTF-8. It used
+  to be cp1252, which failed with `'charmap' codec can't encode` on labels
+  such as `CO₂`.
+- `parse_periodo` maps quarter codes (`S5A20262`) to the quarter's first day
+  instead of 1 January. It also reads English month labels ("June 2026") and
+  quarter labels ("2nd Quarter 2026", "Q2 2026").
+- `obter(..., metadados=md, lang=...)` uses `md` only if it was read in the
+  same language (`Metadados.lang`, new). Otherwise it reads the metadata in
+  the language of the request. Before, PT metadata with `lang="EN"` collapsed
+  every date to 1 January.
+- An integer start bound (`obter(..., inicio=2005)`) now means 2005-01-01,
+  like `"2005"` and like an integer `fim`. It used to mean 1970-01-01. The
+  CLI already passed text and was not affected.
+
 ## [0.5.0] - 2026-12-06
 
 ### Changed

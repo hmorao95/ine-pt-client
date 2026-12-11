@@ -56,7 +56,7 @@ from wrapkit.io import write_frame
 from wrapkit.log import package_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
     from datetime import date
 
     import polars as pl
@@ -110,7 +110,13 @@ _CAMPOS_NAO_DIM = {"valor", "ind_string", "sinal_conv", "sinal_conv_desc"}
 _ORD_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")  # categ_ord: AAAAMMDD
 _CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
 _CODIGO_AAAAMM_RE = re.compile(r"(\d{4})(\d{2})(?!\d)")  # ex. S3A200501 -> 2005,01
-_TRIMESTRE_RE = re.compile(r"(\d)\s*\.?\s*(?:º|o)?\s*trimestre")
+# Rótulo trimestral: '1.º Trimestre de 2020' (PT), '2nd Quarter 2026' ou
+# 'Q2 2026' (EN). O texto chega já sem acentos e em minúsculas.
+_TRIMESTRE_RE = re.compile(
+    r"(\d)\s*\.?\s*(?:º|o|st|nd|rd|th)?\s*(?:trimestre|quarter)|\bq([1-4])\b"  # codespell:ignore nd (sufixo de 2nd)
+)
+# Código trimestral do INE: S5A + ano + trimestre (ex. S5A20262, 2.º de 2026).
+_CODIGO_TRIMESTRE_RE = re.compile(r"^S5A(\d{4})([1-4])$")
 # Rótulo semestral: '1.º Semestre de 2024' (PT) ou '2nd Semester 2024' (EN).
 _SEMESTRE_RE = re.compile(r"(\d)\s*\.?\s*[a-z]{0,2}\s*semest(?:re|er)")
 # Rótulo de um intervalo de anos ('2014 / 2015', '2023/2024', '2023-2024'), como
@@ -137,6 +143,21 @@ _MESES = {
     "outubro": 10,
     "novembro": 11,
     "dezembro": 12,
+}
+# Os mesmos meses em inglês (rótulos com lang="EN", ex. 'June 2026').
+_MONTHS = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
 }
 _TRIMESTRES_ANO = 4
 _SEMESTRES_ANO = 2
@@ -169,7 +190,9 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
 
     Usa primeiro ``categ_ord`` (AAAAMMDD), quando disponível, por ser inequívoco.
     Caso contrário interpreta o código ou o rótulo, aceitando dados anuais,
-    semestrais, trimestrais e mensais. Um intervalo de anos (``2014 / 2015``,
+    semestrais, trimestrais (o código ``S5A20262`` e os rótulos
+    «2.º Trimestre de 2026», «2nd Quarter 2026» e «Q2 2026» dão 2026-04-01) e
+    mensais, com rótulos em português ou em inglês («June 2026»). Um intervalo de anos (``2014 / 2015``,
     como o ano letivo) fica por interpretar (``pd.NaT``): sem a ``categ_ord``
     (``20140901``) não se sabe em que mês começa.
 
@@ -192,17 +215,24 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     # 2023 em janeiro: o mês de início é desconhecido, fica NaT.
     if _INTERVALO_ANOS_RE.match(texto):
         return pd.NaT
+    # Código trimestral (S5A20262): o 1.º dia do trimestre, não 1 de janeiro.
+    mq = _CODIGO_TRIMESTRE_RE.match(texto.strip())
+    if mq:
+        return pd.Timestamp(
+            year=int(mq.group(1)), month=(int(mq.group(2)) - 1) * 3 + 1, day=1
+        )
     # 2) AAAA<sep>MM (ex. o '2019-03' em 'S7M2019-03').
     m = _CODIGO_MES_RE.search(texto)
     if m and 1 <= int(m.group(2)) <= _MESES_ANO:
         return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
 
     sa = sem_acentos(texto)
-    # 3) Rótulo trimestral (ex. '1.º Trimestre de 2020').
+    # 3) Rótulo trimestral (ex. '1.º Trimestre de 2020', '2nd Quarter 2026',
+    # 'Q2 2026').
     mt = _TRIMESTRE_RE.search(sa)
     ano = _ANO_RE.search(sa)
     if mt and ano:
-        trimestre = int(mt.group(1))
+        trimestre = int(mt.group(1) or mt.group(2))
         if 1 <= trimestre <= _TRIMESTRES_ANO:
             return pd.Timestamp(
                 year=int(ano.group(1)), month=(trimestre - 1) * 3 + 1, day=1
@@ -215,9 +245,10 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
             return pd.Timestamp(
                 year=int(ano.group(1)), month=(semestre - 1) * 6 + 1, day=1
             )
-    # 4) Rótulo mensal em português (ex. 'Maio de 2026').
+    # 4) Rótulo mensal em português (ex. 'Maio de 2026') ou em inglês
+    # ('June 2026'); o português primeiro.
     if ano:
-        for nome, mes in _MESES.items():
+        for nome, mes in (*_MESES.items(), *_MONTHS.items()):
             if nome in sa:
                 return pd.Timestamp(year=int(ano.group(1)), month=mes, day=1)
     # 5) Código com AAAAMM colado (ex. o '200501' em 'S3A200501').
@@ -237,7 +268,10 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
 
     É ``pd.Timestamp(valor)``, exceto para um mês em seis algarismos
     (``200502`` ou o inteiro que o Fire produz de ``--inicio 200502``), que o
-    pandas leria como AAMMDD: aqui conta como 2005-02-01.
+    pandas leria como AAMMDD: aqui conta como 2005-02-01. Um inteiro conta
+    como o seu texto, como em :func:`_fim_do_periodo`: ``2005`` (ex.
+    ``obter(inicio=2005)``) é 2005-01-01, não 2005 nanossegundos depois
+    de 1970.
 
     Args:
         valor: Limite de início: ano, trimestre, mês, dia ou ``date``.
@@ -245,9 +279,13 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
     Returns:
         pd.Timestamp: O primeiro dia do período (à meia-noite).
     """
-    m = _LIMITE_AAAAMM_RE.match(str(valor).strip())
+    texto = str(valor).strip()
+    m = _LIMITE_AAAAMM_RE.match(texto)
     if m:
         return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
+    if isinstance(valor, int):
+        # pd.Timestamp(2005) leria nanossegundos desde 1970.
+        return pd.Timestamp(texto)
     return pd.Timestamp(valor)
 
 
@@ -380,6 +418,9 @@ class Metadados:
     decimais: str | None
     atualizado: str | None
     dimensoes: list[Dimensao]
+    # Idioma em que foi lida ('PT' ou 'EN'); None se desconhecido (ex. criada
+    # à mão). Os rótulos dos períodos dependem dele (ver ``INEClient.obter``).
+    lang: str | None = None
 
     def dimensao(self, num: int) -> Dimensao | None:
         """Devolve a dimensão com o número dado.
@@ -569,7 +610,9 @@ class INEClient:
             Metadados: Dimensões (com categorias) e atributos do indicador.
 
         Raises:
-            ValueError: Se a resposta não contiver metainformação utilizável.
+            ValueError: Se a resposta não contiver metainformação utilizável,
+                ou se o INE responder com um erro (ex. o código do indicador
+                não existe); a mensagem traz o texto do INE.
         """
         lang = lang or self.lang
         node = self._node(self._get(META_URL, {"varcd": varcd, "lang": lang}))
@@ -629,11 +672,14 @@ class INEClient:
             decimais=node.get("PrecisaoDecimal"),
             atualizado=node.get("DataUltimaAtualizacao"),
             dimensoes=dimensoes,
+            lang=lang,
         )
 
     def periodos(
         self, varcd: str, metadados: Metadados | None = None
     ) -> list[Categoria]:
+        # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
+        # ruff: ignore[docstring-extraneous-exception]
         """Devolve as categorias da dimensão temporal, por ordem cronológica.
 
         Args:
@@ -643,12 +689,17 @@ class INEClient:
         Returns:
             list[Categoria]: Períodos ordenados; vazio se não houver dimensão
                 temporal.
+
+        Raises:
+            ValueError: Se o INE responder com um erro (ex. código inexistente).
         """
         md = metadados or self.metadados(varcd)
         dim = md.dim_tempo
         return list(dim.categorias) if dim else []
 
     def titulo(self, varcd: str) -> str:
+        # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
+        # ruff: ignore[docstring-extraneous-exception]
         """Devolve o nome do indicador (atalho sobre ``metadados``).
 
         Args:
@@ -656,6 +707,9 @@ class INEClient:
 
         Returns:
             str: O nome do indicador.
+
+        Raises:
+            ValueError: Se o INE responder com um erro (ex. código inexistente).
         """
         return self.metadados(varcd).nome
 
@@ -732,6 +786,8 @@ class INEClient:
     def obter_bruto(
         self, varcd: str, lang: str | None = None, **filtros: str
     ) -> dict[str, Any]:
+        # O ValueError vem de `_node`, não de um `raise` explícito aqui.
+        # ruff: ignore[docstring-extraneous-exception]
         """Faz um único pedido de dados e devolve o JSON já descodificado.
 
         Args:
@@ -742,6 +798,10 @@ class INEClient:
 
         Returns:
             dict: Nó de dados (com chaves ``Dados``, ``IndicadorDsg``, ...).
+
+        Raises:
+            ValueError: Se o INE responder com um erro (``Sucesso``/``Falso``,
+                ex. um código inválido); a mensagem traz o texto do INE.
         """
         params = {"op": 2, "varcd": varcd, "lang": lang or self.lang, **filtros}
         return self._node(self._get(BASE_URL, params))
@@ -752,7 +812,7 @@ class INEClient:
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Sequence[str]] | None = ...,
+        dims: Mapping[int, str | Collection[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -767,7 +827,7 @@ class INEClient:
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Sequence[str]] | None = ...,
+        dims: Mapping[int, str | Collection[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -783,7 +843,7 @@ class INEClient:
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Sequence[str]] | None = None,
+        dims: Mapping[int, str | Collection[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -792,6 +852,8 @@ class INEClient:
         tidy: bool = False,
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
+        # Os ValueError vêm de `_validar_dims` e `_node`, não de um `raise` aqui.
+        # ruff: ignore[docstring-extraneous-exception]
         """Obtém a série de um indicador como DataFrame tidy.
 
         Enumera os períodos da metainformação (a menos que ``dims[1]`` os fixe),
@@ -810,7 +872,8 @@ class INEClient:
         Args:
             varcd: Código do indicador.
             dims: Filtros por dimensão: número da dimensão -> código ou lista de
-                códigos. A dimensão 1 (tempo), se dada, fixa os períodos a obter;
+                códigos (também tuplo ou conjunto; um conjunto vai ordenado).
+                A dimensão 1 (tempo), se dada, fixa os períodos a obter;
                 as restantes filtram o pedido no servidor. Se None, obtém tudo.
             inicio: Data mínima (inclusive) para recortar os períodos; um ano,
                 trimestre ou mês conta desde o primeiro dia (``2005`` ->
@@ -819,6 +882,8 @@ class INEClient:
                 período inteiro, até ao último dia (``2005`` -> 2005-12-31,
                 ``2005-06`` -> 2005-06-30); opcional.
             metadados: Metainformação já lida; opcional (evita novo pedido).
+                Só se usa se tiver sido lida no idioma do pedido (os rótulos
+                dos períodos ligam-se por texto); noutro idioma relê-se.
             lang: Idioma; se None, usa o do cliente.
             tam_bloco: Períodos por pedido; se None, usa o do cliente.
             tidy: Se True, devolve o formato comum ``date``, dimensões,
@@ -832,8 +897,13 @@ class INEClient:
                 ``periodo`` (Timestamp), ``periodo_label``, os campos de dimensão
                 originais (``geocod``/``geodsg``, ``dim_N``/``dim_N_t``),
                 ``sinal_conv`` (se existir) e ``valor`` (numérico); ou o formato
-                tidy acima. Vazio se não houver dados. Uma dimensão de ``dims``
-                com uma lista vazia dá ``ValueError``.
+                tidy acima. Vazio se o pedido for válido mas não houver dados.
+
+        Raises:
+            ValueError: Se uma dimensão de ``dims`` tiver uma lista vazia, ou
+                se o INE responder com um erro (ex. um código de indicador,
+                de período ou de categoria inválido); a mensagem traz o texto
+                do INE.
         """
         df = self._obter_pandas(
             varcd,
@@ -853,7 +923,7 @@ class INEClient:
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Sequence[str]] | None = None,
+        dims: Mapping[int, str | Collection[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -869,9 +939,7 @@ class INEClient:
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
         _validar_dims(dims)
-        # A metainformação vem no mesmo idioma dos dados: os rótulos dos
-        # períodos ('Janeiro de 2005' / 'January 2005') ligam-se por texto.
-        md = metadados or self.metadados(varcd, lang=lang)
+        md = self._metadados_no_idioma(varcd, metadados, lang)
         dims = dict(dims or {})
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
@@ -917,6 +985,9 @@ class INEClient:
                 pedidos += 1
                 frames.append(self._tidy(node, md))
 
+        # Um pedido sem dados dá um DataFrame sem colunas (nem «periodo»):
+        # sem nenhum com linhas, o resultado é vazio (e não KeyError adiante).
+        frames = [f for f in frames if not f.empty]
         df = pd.DataFrame()
         if frames:
             df = pd.concat(frames, ignore_index=True)
@@ -935,6 +1006,35 @@ class INEClient:
         )
         return _formato_tidy(df, md.unidade) if tidy else df
 
+    def _metadados_no_idioma(
+        self, varcd: str, metadados: Metadados | None, lang: str
+    ) -> Metadados:
+        """Devolve a metainformação no idioma dos dados, relendo-a se preciso.
+
+        Os rótulos dos períodos em ``Dados`` ('Janeiro de 2005' / 'January
+        2005') ligam-se aos da metainformação por texto: a passada só serve se
+        tiver sido lida no mesmo idioma (ou se o idioma for desconhecido).
+        Noutro idioma as datas colapsavam todas em 1 de janeiro.
+
+        Args:
+            varcd: Código do indicador.
+            metadados: Metainformação passada a ``obter``, ou None.
+            lang: Idioma dos pedidos de dados.
+
+        Returns:
+            Metadados: ``metadados``, se servir; senão, a lida em ``lang``.
+        """
+        if metadados is not None and _mesmo_idioma(metadados.lang, lang):
+            return metadados
+        if metadados is not None:
+            logger.debug(
+                "varcd=%s: metainformação em %s, dados em %s: relê-se",
+                varcd,
+                metadados.lang,
+                lang,
+            )
+        return self.metadados(varcd, lang=lang)
+
     def _pedir_blocos(
         self,
         varcd: str,
@@ -949,6 +1049,8 @@ class INEClient:
         No primeiro bloco deteta se a API devolve vários períodos por pedido
         (Dim1 por vírgula). Se não, passa a pedir período a período. O modo
         detetado guarda-se em ``self._modo_multi`` durante a chamada a ``obter``.
+        Um bloco de teste sem dados não decide o modo: os seus períodos pedem-se
+        um a um (nenhum fica por pedir) e o bloco seguinte volta a testar.
 
         Args:
             varcd: Código do indicador.
@@ -975,23 +1077,30 @@ class INEClient:
             # Sem suporte a vários períodos a API só devolve o primeiro pedido.
             # Um único período que não seja esse (ex. só o último tem dados)
             # mostra que a lista foi lida; pedir os restantes um a um duplicaria
-            # as linhas desse período.
-            self._modo_multi = len(recebidos) > 1 or (
+            # as linhas desse período. (Uma resposta de erro do INE já levantou
+            # ValueError em obter_bruto: não chega aqui.)
+            multi = len(recebidos) > 1 or (
                 len(recebidos) == 1
                 and primeiro is not None
                 and primeiro not in recebidos
             )
-            logger.info(
-                "     vários períodos por pedido: %s",
-                "sim" if self._modo_multi else "não (mais lento)",
-            )
+            if recebidos:
+                self._modo_multi = multi
+                logger.info(
+                    "     vários períodos por pedido: %s",
+                    "sim" if multi else "não (mais lento)",
+                )
+            else:
+                # Um bloco válido sem dados nada diz do modo: volta-se a testar
+                # no bloco seguinte, em vez de passar a série toda ao modo lento.
+                logger.debug("     bloco sem dados: modo por decidir")
             yield node
-            self._pausar(self.pausa if self._modo_multi else self.pausa_lento)
-            if self._modo_multi:
+            self._pausar(self.pausa if multi else self.pausa_lento)
+            if multi:
                 return
-            # Modo lento: o teste devolveu 1 período; os restantes pedem-se um a um.
-            resto = bloco[1:] if len(bloco) > 1 else []
-            for cod in resto:
+            # Pede-se um a um cada período que o teste não trouxe, sem saltar
+            # nenhum (incluindo o primeiro, se não veio).
+            for cod in _por_pedir(bloco, recebidos, rotulo_por_cod):
                 yield self.obter_bruto(varcd, lang=lang, Dim1=cod, **filtros_fixos)
                 self._pausar(self.pausa_lento)
             return
@@ -1052,9 +1161,15 @@ class INEClient:
 
         Returns:
             pd.DataFrame: Só as linhas novas (e, se pedido, revistas); vazio se
-                a extração já estiver atualizada.
+                a extração já estiver atualizada ou se o pedido não trouxer
+                dados.
         """
         fresco = self._obter_pandas(varcd, **kwargs)
+        if fresco.empty:
+            # Nada obtido (ex. uma janela ainda sem períodos publicados): não
+            # há linhas novas, e sem colunas não haveria chave para comparar.
+            logger.info("varcd=%s: o pedido não trouxe dados", varcd)
+            return fresco
         chave = _colunas_chave(fresco)
         anterior = _ler_existente(existing, fresco, chave)
         novas = _selecionar_novas(
@@ -1076,8 +1191,9 @@ class INEClient:
         na chave da linha (todas as colunas que não são valor, unidade, sinal de
         convenção, rótulo ou data derivada; no formato tidy, as dimensões e
         ``date``): acrescenta as observações novas, substitui os valores revistos
-        e mantém o histórico que já não vem no pedido. Se nada mudou, o ficheiro
-        fica intocado.
+        e mantém o histórico que já não vem no pedido. Se nada mudou, ou se o
+        pedido não trouxe dados (ex. uma janela ainda sem períodos publicados),
+        o ficheiro fica intocado.
 
         Args:
             path: CSV a criar ou atualizar.
@@ -1087,7 +1203,7 @@ class INEClient:
 
         Returns:
             pd.DataFrame: As linhas acrescentadas ou revistas; vazio se o
-                ficheiro já estava atualizado.
+                ficheiro já estava atualizado ou o pedido não trouxe dados.
         """
         destino = Path(path)
         fresco = self._obter_pandas(varcd, **kwargs)
@@ -1100,6 +1216,12 @@ class INEClient:
                 return fresco
             fresco.to_csv(destino, index=False)
             logger.info("Criado %s com %d linhas", destino, len(fresco))
+            return fresco
+
+        if fresco.empty:
+            # O pedido não trouxe dados (ex. uma janela ainda sem períodos
+            # publicados): nada a acrescentar, o ficheiro fica intocado.
+            logger.info("Sem dados novos: %s fica intocado", destino)
             return fresco
 
         chave = _colunas_chave(fresco)
@@ -1118,6 +1240,9 @@ class INEClient:
             .sort_values(_ordem_chave(chave))
             .reset_index(drop=True)
         )
+        # Uma coluna nova (ex. o primeiro sinal_conv) ou que deixou de vir fica
+        # no seu lugar, antes do valor, e não no fim.
+        junto = junto[_ordem_colunas(fresco.columns, anterior.columns)]
         junto.to_csv(destino, index=False)
         logger.info(
             "Upsert de %d linhas novas/revistas em %s (%d linhas no total)",
@@ -1211,6 +1336,13 @@ class INEClient:
     def _node(txt: str) -> dict[str, Any]:
         """Descodifica a resposta JSON e devolve o nó (desembrulha lista de 1).
 
+        O INE responde aos erros com HTTP 200 e um nó
+        ``{"Sucesso": {"Falso": [{"Msg": ..., "Cod": ...}]}}``, sem dados (ex.
+        um indicador que não existe, ou um código inválido em ``Dim1``). Essa
+        resposta levanta ``ValueError`` com a mensagem do INE, em vez de passar
+        por «sem dados». Um pedido válido sem dados vem com ``Verdadeiro`` (ou
+        sem ``Sucesso``) e passa.
+
         Args:
             txt: Corpo da resposta da API.
 
@@ -1218,7 +1350,8 @@ class INEClient:
             dict[str, Any]: O objeto JSON da resposta.
 
         Raises:
-            ValueError: Se a resposta não contiver um objeto JSON.
+            ValueError: Se a resposta não contiver um objeto JSON, ou se for
+                uma resposta de erro do INE (``Sucesso``/``Falso``).
         """
         raw = json.loads(txt)
         node = raw[0] if isinstance(raw, list) and raw else raw
@@ -1226,6 +1359,10 @@ class INEClient:
             msg = "resposta da API do INE sem objeto utilizável"
             # Contrato documentado (e testado): resposta malformada é ValueError.
             raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
+        sucesso = node.get("Sucesso")
+        if isinstance(sucesso, dict) and "Falso" in sucesso:
+            msg = _mensagem_erro_ine(sucesso["Falso"])
+            raise ValueError(msg)
         return node
 
 
@@ -1286,18 +1423,99 @@ def _linha_catalogo(conjunto: object) -> dict[str, str] | None:
 def _como_lista(x: object) -> list[Any]:
     """Normaliza para lista: o INE ora devolve um dict solto, ora uma lista.
 
+    Serve também para os códigos de ``dims``: um tuplo ou um conjunto de
+    códigos é uma lista de códigos (o conjunto, ordenado, para que o pedido
+    seja sempre o mesmo), não um código só, que seguia como o seu ``repr``
+    (``"('S3A202401', 'S3A202402')"``). Um dict (nó do INE) ou um texto
+    continuam a ser um valor solto.
+
     Args:
-        x: Valor solto, lista ou None.
+        x: Valor solto, lista, tuplo, conjunto ou None.
 
     Returns:
-        list[Any]: ``x`` se já for lista; ``[x]``; ou vazia se ``x`` for None.
+        list[Any]: ``x`` se já for lista; os elementos de um tuplo, ou os de
+            um conjunto por ordem; ``[x]``; ou vazia se ``x`` for None.
     """
     if x is None:
         return []
-    return x if isinstance(x, list) else [x]
+    if isinstance(x, list):
+        return x
+    if isinstance(x, (set, frozenset)):
+        return sorted(x, key=str)
+    if isinstance(x, tuple):
+        return list(x)
+    return [x]
 
 
-def _validar_dims(dims: Mapping[int, str | Sequence[str]] | None) -> None:
+def _mensagem_erro_ine(falso: object) -> str:
+    """Monta a mensagem de um ``ValueError`` a partir de uma resposta de erro.
+
+    Args:
+        falso: O valor de ``Sucesso.Falso`` (lista de registos com ``Msg`` e
+            ``Cod``, ou um registo solto).
+
+    Returns:
+        str: «o INE recusou o pedido» seguido da ``Msg`` (e do ``Cod``) de cada
+            registo.
+    """
+    partes = []
+    for registo in _como_lista(falso):
+        if not isinstance(registo, dict):
+            continue
+        texto = str(registo.get("Msg") or "").strip() or "sem mensagem"
+        cod = registo.get("Cod")
+        partes.append(f"{texto} (Cod {cod})" if cod is not None else texto)
+    return "o INE recusou o pedido: " + ("; ".join(partes) or "sem mensagem")
+
+
+def _mesmo_idioma(lido: str | None, pedido: str) -> bool:
+    """Diz se metainformação lida no idioma ``lido`` serve para ``pedido``.
+
+    Args:
+        lido: Idioma da metainformação (``Metadados.lang``); None se
+            desconhecido (criada à mão), caso em que se confia nela.
+        pedido: Idioma dos dados a pedir.
+
+    Returns:
+        bool: True se os idiomas coincidirem (sem distinguir maiúsculas) ou
+            ``lido`` for desconhecido.
+    """
+    return lido is None or lido.strip().upper() == pedido.strip().upper()
+
+
+def _por_pedir(
+    bloco: Sequence[str], recebidos: set[str], rotulo_por_cod: Mapping[str, str]
+) -> list[str]:
+    """Os períodos de um bloco que o pedido de teste não trouxe.
+
+    São os que faltam pedir um a um, por ordem; nenhum período fica de fora.
+    Um período sem rótulo na metainformação só se dá por recebido se for o
+    primeiro do bloco e o teste tiver trazido algum período (a API sem vários
+    períodos por pedido devolve o primeiro). Um bloco de um só período já foi
+    pedido sozinho: nada fica por pedir.
+
+    Args:
+        bloco: Códigos dos períodos do bloco.
+        recebidos: Rótulos dos períodos que vieram no pedido de teste.
+        rotulo_por_cod: Rótulo de cada período na metainformação.
+
+    Returns:
+        list[str]: Os códigos a pedir um a um.
+    """
+    if len(bloco) <= 1:
+        return []
+    faltam = []
+    for i, cod in enumerate(bloco):
+        rotulo = rotulo_por_cod.get(cod)
+        if rotulo is None:
+            if not (i == 0 and recebidos):
+                faltam.append(cod)
+        elif rotulo not in recebidos:
+            faltam.append(cod)
+    return faltam
+
+
+def _validar_dims(dims: Mapping[int, str | Collection[str]] | None) -> None:
     """Recusa uma dimensão de ``dims`` sem nenhum código.
 
     Uma lista vazia seguia como ``Dim3=`` e o servidor devolvia todas as
@@ -1310,7 +1528,7 @@ def _validar_dims(dims: Mapping[int, str | Sequence[str]] | None) -> None:
         ValueError: Se uma dimensão tiver uma lista (ou texto) vazia.
     """
     for num, cods in (dims or {}).items():
-        if isinstance(cods, (str, list, tuple, set)) and not cods:
+        if isinstance(cods, (str, list, tuple, set, frozenset)) and not cods:
             msg = (
                 f"dims[{num}] está vazio; indique pelo menos um código "
                 "ou omita a dimensão"
@@ -1322,13 +1540,16 @@ def _juntar(cods: str | Iterable[object]) -> str:
     """Junta um código ou vários (separados por vírgula), como a API espera.
 
     Args:
-        cods: Um código, ou um iterável de códigos.
+        cods: Um código, ou um iterável de códigos (um conjunto vai ordenado,
+            para que o pedido seja sempre o mesmo).
 
     Returns:
         str: Os códigos separados por vírgula.
     """
     if isinstance(cods, str):
         return cods
+    if isinstance(cods, (set, frozenset)):
+        return ",".join(sorted(str(c) for c in cods))
     return ",".join(str(c) for c in cods)
 
 
@@ -1508,6 +1729,26 @@ def _ler_existente(
     return _chave_em_texto(df, [c for c in chave if c in df.columns])
 
 
+def _ordem_colunas(fresca: Iterable[object], guardada: Iterable[object]) -> list[str]:
+    """Ordem das colunas do CSV atualizado: a da extração fresca, mais as antigas.
+
+    Uma coluna que só a extração guardada tem (ex. um ``sinal_conv`` que o INE
+    deixou de enviar) entra antes da primeira medida numérica (``valor`` ou
+    ``value``), como numa extração que a tivesse; na falta dela, no fim.
+
+    Args:
+        fresca: As colunas da extração fresca, pela sua ordem.
+        guardada: As colunas da extração guardada.
+
+    Returns:
+        list[str]: Todas as colunas, cada uma uma vez.
+    """
+    ordem = [str(c) for c in fresca]
+    so_antigas = [str(c) for c in guardada if str(c) not in ordem]
+    pos = next((i for i, c in enumerate(ordem) if c in _COLUNAS_NUMERICAS), len(ordem))
+    return [*ordem[:pos], *so_antigas, *ordem[pos:]]
+
+
 def _iguais(a: pd.Series, b: pd.Series, *, numerico: bool = True) -> pd.Series:
     """Compara duas colunas elemento a elemento; dois vazios contam como iguais.
 
@@ -1547,6 +1788,11 @@ def _selecionar_novas(
     Uma linha é nova se a sua chave não estiver em ``anterior``; é revista se a
     chave existir mas alguma medida (valor, sinal de convenção, unidade) for
     diferente. Dois valores em falta (ex. um dado confidencial) contam como iguais.
+    Comparam-se as medidas de qualquer dos lados: uma coluna que só existe de
+    um lado conta como vazia do outro. Assim, um sinal de convenção que o INE
+    retira (o ``Po`` de um valor que passa a definitivo) ou acrescenta a um
+    valor inalterado conta como revisão, mesmo que a coluna inteira desapareça
+    ou apareça na extração fresca.
 
     Args:
         fresco: A extração fresca.
@@ -1557,14 +1803,16 @@ def _selecionar_novas(
     Returns:
         pd.DataFrame: O subconjunto de ``fresco`` a acrescentar ou substituir.
     """
-    if anterior.empty:
+    if anterior.empty or fresco.empty:
         return fresco.reset_index(drop=True)
     medidas = [
-        c for c in _COLUNAS_VALOR if c in fresco.columns and c in anterior.columns
+        c for c in _COLUNAS_VALOR if c in fresco.columns or c in anterior.columns
     ]
-    antes = anterior[[*chave, *medidas]].drop_duplicates(subset=chave, keep="last")
+    # Uma medida que falta de um lado conta como toda vazia desse lado.
+    antes = anterior.reindex(columns=[*chave, *medidas])
+    antes = antes.drop_duplicates(subset=chave, keep="last")
     antes = antes.rename(columns={c: f"_antes_{c}" for c in medidas})
-    juntos = _chave_em_texto(fresco[[*chave, *medidas]], chave).merge(
+    juntos = _chave_em_texto(fresco.reindex(columns=[*chave, *medidas]), chave).merge(
         antes, on=chave, how="left", indicator=True
     )
     escolhidas = juntos["_merge"] == "left_only"

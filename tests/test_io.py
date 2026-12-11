@@ -278,6 +278,93 @@ def test_update_csv_sinal_conv_novo_conta_como_revisao(tmp_path: Path) -> None:
     assert c.update_csv(csv, "0011889").empty
 
 
+class FakeAPISinalSoAlguns(FakeAPI):
+    """Como ``FakeAPI``, com ``sinal_conv`` só nas células de ``sinais``.
+
+    Como no INE, sem nenhum sinal no pedido as colunas ``sinal_conv`` e
+    ``sinal_conv_desc`` nem aparecem na extração.
+    """
+
+    def __init__(self, sinais: dict[str, tuple[str, str]]) -> None:
+        """Guarda o sinal (código, descrição) de cada rótulo de período."""
+        super().__init__()
+        self.sinais = sinais
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde como ``FakeAPI`` e marca os períodos de ``sinais``."""
+        txt = super().get(url, params)
+        if url == META_URL:
+            return txt
+        node = json.loads(txt)
+        for rotulo, registos in node[0]["Dados"].items():
+            if rotulo in self.sinais:
+                for r in registos:
+                    r["sinal_conv"], r["sinal_conv_desc"] = self.sinais[rotulo]
+        return json.dumps(node, ensure_ascii=False)
+
+
+def test_update_csv_sinal_retirado_conta_como_revisao(tmp_path: Path) -> None:
+    """Um «Po» que o INE retira com o mesmo valor é uma revisão.
+
+    Antes, a coluna desaparecia da extração fresca e não era comparada: o
+    ficheiro guardava o «Po» para sempre.
+    """
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPISinalSoAlguns({"Março de 2005": ("Po", "Valor provisório")}))
+    csv = tmp_path / "po.csv"
+    c.update_csv(csv, "0011889")
+    assert (pd.read_csv(csv)["sinal_conv"] == "Po").sum() == 2
+    _ligar(c, FakeAPISinalSoAlguns({}))  # março passa a definitivo
+    assert "sinal_conv" not in c.obter("0011889").columns
+    assert len(c.new_observations(csv, "0011889")) == 2
+    revistas = c.update_csv(csv, "0011889")
+    assert revistas["periodo_cod"].unique().tolist() == ["S3A200503"]
+    guardado = pd.read_csv(csv)
+    assert guardado["sinal_conv"].isna().all()
+    assert guardado["sinal_conv_desc"].isna().all()
+    assert len(guardado) == 6
+    # A coluna antiga fica no seu lugar, antes do valor.
+    assert list(guardado.columns)[-3:] == ["sinal_conv", "sinal_conv_desc", "valor"]
+    assert c.update_csv(csv, "0011889").empty
+
+
+def test_update_csv_sinal_acrescentado_conta_como_revisao(tmp_path: Path) -> None:
+    """Um sinal novo num valor inalterado é uma revisão, e o ficheiro mostra-o."""
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPISinalSoAlguns({}))
+    csv = tmp_path / "rv.csv"
+    c.update_csv(csv, "0011889")
+    assert "sinal_conv" not in pd.read_csv(csv).columns
+    _ligar(c, FakeAPISinalSoAlguns({"Fevereiro de 2005": ("Rv", "Valor revisto")}))
+    assert len(c.new_observations(csv, "0011889")) == 2
+    revistas = c.update_csv(csv, "0011889")
+    assert revistas["periodo_cod"].unique().tolist() == ["S3A200502"]
+    guardado = pd.read_csv(csv)
+    assert (
+        guardado.loc[guardado["periodo_cod"] == "S3A200502", "sinal_conv"]
+        .eq("Rv")
+        .all()
+    )
+    assert guardado["sinal_conv"].notna().sum() == 2
+    assert list(guardado.columns) == list(c.obter("0011889").columns)
+    assert c.update_csv(csv, "0011889").empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_fresco_vazio_nao_toca_no_ficheiro(
+    cliente: INEClient, tmp_path: Path, tidy: bool
+) -> None:
+    """Uma janela ainda sem dados devolve vazio, sem IndexError e sem escrever."""
+    csv = tmp_path / "ipi.csv"
+    assert len(cliente.update_csv(csv, "0011889", tidy=tidy)) == 6
+    antes = csv.read_bytes()
+    assert cliente.update_csv(csv, "0011889", inicio="2006-01", tidy=tidy).empty
+    assert csv.read_bytes() == antes
+    assert cliente.new_observations(csv, "0011889", inicio="2006-01", tidy=tidy).empty
+    tudo = cliente.obter("0011889", tidy=tidy)
+    assert cliente.new_observations(tudo, "0011889", inicio="2006-01", tidy=tidy).empty
+
+
 def test_new_observations(cliente: INEClient, tmp_path: Path) -> None:
     """Devolve só o que falta a um DataFrame ou a um CSV."""
     parcial = cliente.obter("0011889", fim="2005-01-31")

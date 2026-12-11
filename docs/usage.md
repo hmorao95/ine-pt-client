@@ -71,10 +71,24 @@ df = cliente.obter(
 | `sinal_conv`, `sinal_conv_desc` | Convention sign and its meaning, when present |
 | `valor` | Numeric value (`NaN` for confidential cells) |
 
-`dims` maps a dimension number to one code or a list of codes. Dimension 1 is
+`dims` maps a dimension number to one code or a list of codes (a tuple or a set
+works too; a set is sent sorted). Dimension 1 is
 always time: if you pass `dims={1: [...]}` those periods are fetched as given;
 otherwise all periods from the metadata are used, clipped to `inicio`/`fim`.
 The other dimensions are filtered on the server.
+
+INE answers a request it rejects with HTTP 200 and an error body
+(`{"Sucesso": {"Falso": [{"Msg": ..., "Cod": ...}]}}`) instead of data: an
+indicator code that does not exist, or a period or category code that is not
+valid for the indicator. `metadados`, `titulo`, `periodos`, `obter` and
+`obter_bruto` raise `ValueError` with INE's message for it (for example
+"(PT) O código do indicador não existe."); on the command line that is one
+`Erro: ...` line and exit status 1. A valid query that has no data still
+returns an empty DataFrame.
+
+`metadados=` is used only when it was read in the language of the request
+(`lang`); metadata read in another language is fetched again in the right one,
+since period labels are matched as text.
 
 Lower-level helpers are also exported: {py:meth}`~ine.INEClient.obter_bruto`
 (one raw request), {py:func}`~ine.parse_periodo` (INE period code or label to a
@@ -116,7 +130,10 @@ the whole series; later runs fetch it again, upsert on the row key (indicator,
 period code and dimension codes; in tidy shape the dimensions and `date`),
 overwrite values INE has revised, append new periods and keep older history. It
 returns only the new or revised rows (empty, with the file untouched, when
-nothing changed). {py:meth}`~ine.INEClient.new_observations` is the file-free
+nothing changed or when the fetch returns no data, for example a window with no
+published period yet). A convention sign that INE adds to or removes from an
+unchanged value counts as a revision, and the file then shows the new sign.
+{py:meth}`~ine.INEClient.new_observations` is the file-free
 version: it takes a DataFrame or a CSV path and returns what is missing from it.
 
 ```python
@@ -194,7 +211,8 @@ uv run ine obter 0011889 --out ipi.csv --log-file ine.log
 `--log-level` takes `debug`, `info` (the default, which keeps the progress lines
 the CLI already printed), `warning` (quiet) or `error`. When a command fails, the
 short error is printed and the full traceback goes to the log (visible with
-`--log-level debug`, always kept in `--log-file`).
+`--log-level debug`, always kept in `--log-file`). Output redirected to a file
+or a pipe is written in UTF-8, also on Windows.
 
 ## Command line
 

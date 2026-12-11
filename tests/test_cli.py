@@ -7,8 +7,9 @@ pelo Fire, através de ``main([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import fire
 import pandas as pd
@@ -27,9 +28,10 @@ from ine.cli import (
     _literal_com_codigos,
     _manter_codigos_em_texto,
     _normalizar_dims,
+    _saidas_utf8,
     main,
 )
-from tests.test_client import FakeAPI
+from tests.test_client import FakeAPI, FakeAPIErros
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -139,6 +141,14 @@ def test_normalizar_dims() -> None:
     """Códigos lidos pelo Fire como números passam a texto."""
     assert _normalizar_dims(None) is None
     assert _normalizar_dims({"3": 17, 4: ["A", 2]}) == {3: "17", 4: ["A", "2"]}
+    # Tuplo e conjunto são listas de códigos (o conjunto, ordenado), não texto.
+    assert _normalizar_dims({3: (17, 20), 4: {"B", "A"}}) == {
+        3: ["17", "20"],
+        4: ["A", "B"],
+    }
+    assert _normalizar_dims({1: frozenset({"S3A200502", "S3A200501"})}) == {
+        1: ["S3A200501", "S3A200502"]
+    }
 
 
 @pytest.mark.parametrize("dims", ["{3: [17,", "3"])
@@ -187,6 +197,9 @@ def pedidos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         (["obter", "0011889", "--dims={2: 0101}"], {2: "0101"}),
         (["obter", "--dims", "{2: 0101}", "0011889"], {2: "0101"}),
         (["obter", "0011889", "{2: 0101}"], {2: "0101"}),
+        # Um conjunto ou um tuplo do Fire é uma lista de códigos, não "{17, 20}".
+        (["obter", "0011889", "--dims", "{3: {20, 17}}"], {3: ["17", "20"]}),
+        (["obter", "0011889", "--dims", "{3: (17, 20)}"], {3: ["17", "20"]}),
     ],
 )
 def test_cli_mantem_zeros_a_esquerda_em_dims(
@@ -290,3 +303,75 @@ def test_versao_coincide_com_citation() -> None:
     assert f'version: "{versao}"' in citation
     assert f"(version {versao})" in readme
     assert ine.__version__ == versao
+
+
+def test_resposta_de_erro_do_ine_sai_com_codigo_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Indicador inexistente ou categoria inválida: ``Erro: <msg do INE>``, código 1."""
+    api = FakeAPIErros()
+    monkeypatch.setattr(
+        INEClient, "_get", lambda self, url, params: api.get(url, params)
+    )
+    monkeypatch.setattr("ine.client.time.sleep", lambda _s: None)
+    for comando in (
+        ["titulo", "9999999"],
+        ["metadados", "9999999"],
+        ["periodos", "9999999"],
+        ["obter", "0011889", "--dims", '{3: ["99"]}', "--inicio", "2005-01"],
+    ):
+        with pytest.raises(SystemExit) as exc:
+            main(comando)
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "Erro: o INE recusou o pedido" in err
+        assert "Traceback" not in err
+    # A categoria inválida falha ao 1.º pedido de dados, sem ir período a período.
+    assert len(api.chamadas) == 1
+
+
+class _Consola(io.TextIOWrapper):
+    """Um fluxo cp1252 que diz ser uma consola interativa."""
+
+    @override
+    def isatty(self) -> bool:
+        """Diz que é uma consola."""
+        return True
+
+
+class _Teimoso(io.TextIOWrapper):
+    """Um fluxo cp1252 que recusa mudar de codificação."""
+
+    @override
+    def reconfigure(self, **_kwargs: Any) -> None:
+        """Recusa, como um fluxo já com dados por escrever poderia recusar."""
+        msg = "não pode mudar"
+        raise ValueError(msg)
+
+
+def test_saidas_utf8_em_ficheiros_e_pipes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """stdout/stderr redirecionados passam a UTF-8; a consola fica como está."""
+    with (
+        (tmp_path / "out.txt").open("w", encoding="cp1252") as out,
+        (tmp_path / "err.txt").open("w", encoding="cp1252") as err,
+        _Consola(io.BytesIO(), encoding="cp1252") as consola,
+        _Teimoso(io.BytesIO(), encoding="cp1252") as teimoso,
+    ):
+        # O colorama pode embrulhar sys.stdout: muda-se também o original.
+        monkeypatch.setattr("sys.stdout", object())
+        monkeypatch.setattr("sys.__stdout__", out)
+        monkeypatch.setattr("sys.stderr", err)
+        monkeypatch.setattr("sys.__stderr__", None)
+        _saidas_utf8()
+        assert out.encoding == "utf-8"
+        assert err.encoding == "utf-8"
+        out.write("CO\u2082 \u2265 1")  # fora do cp1252: já não falha
+
+        monkeypatch.setattr("sys.stdout", consola)
+        monkeypatch.setattr("sys.__stdout__", teimoso)
+        _saidas_utf8()
+        assert consola.encoding == "cp1252"
+        assert teimoso.encoding == "cp1252"
+    assert (tmp_path / "out.txt").read_text("utf-8") == "CO\u2082 \u2265 1"

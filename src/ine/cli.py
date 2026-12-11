@@ -132,7 +132,10 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
     """Converte os filtros de dimensão vindos do Fire para o formato do cliente.
 
     O Fire interpreta valores como literais Python, por isso um código como
-    ``17`` chega como inteiro. O cliente espera códigos em texto.
+    ``17`` chega como inteiro. O cliente espera códigos em texto. Uma lista,
+    um tuplo (``'{3: (17, 20)}'``) ou um conjunto (``'{3: {17, 20}}'``) são
+    listas de códigos; o conjunto vai ordenado, para que o pedido seja sempre
+    o mesmo (antes seguia como o texto ``"{17, 20}"``).
 
     Args:
         dims (dict | None): Número da dimensão -> código ou lista de códigos.
@@ -155,12 +158,24 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
         # ValueError, não TypeError: é um erro de utilização que main() mostra
         # como "Erro: ..." (código 1), em vez de um traceback.
         raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
-    return {
-        int(num): [str(c) for c in cods]
-        if isinstance(cods, (list, tuple))
-        else str(cods)
-        for num, cods in dims.items()
-    }
+    return {int(num): _codigos_em_texto(cods) for num, cods in dims.items()}
+
+
+def _codigos_em_texto(cods: object) -> str | list[str]:
+    """Passa a texto um código, ou cada código de uma coleção.
+
+    Args:
+        cods (object): Um código, ou uma lista, tuplo ou conjunto de códigos.
+
+    Returns:
+        str | list[str]: O código em texto, ou a lista dos códigos em texto
+            (de um conjunto, ordenados).
+    """
+    if isinstance(cods, (set, frozenset)):
+        return sorted(str(c) for c in cods)
+    if isinstance(cods, (list, tuple)):
+        return [str(c) for c in cods]
+    return str(cods)
 
 
 # Converte um argumento opcional do Fire em texto (None mantém-se None).
@@ -488,6 +503,31 @@ def _manter_codigos_em_texto() -> None:
     set_parse_fns(_Cli, _PARAMETROS_CODIGO)
 
 
+def _saidas_utf8() -> None:
+    """Escreve UTF-8 em stdout e stderr quando são um ficheiro ou um pipe.
+
+    No Windows, o Python escreve num pipe ou num ficheiro na página de código
+    ANSI (cp1252): um rótulo fora dela (``CO₂``) dava ``'charmap' codec can't
+    encode`` e a saída redirecionada falhava. Uma consola interativa fica como
+    está (o Python já lhe escreve Unicode). Muda-se também o fluxo original
+    (``sys.__stdout__``): o colorama (importado com o colorlog) pode embrulhar
+    ``sys.stdout`` no Windows e escreve através dele.
+    """
+    vistos: set[int] = set()
+    for fluxo in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        if fluxo is None or id(fluxo) in vistos:
+            continue
+        vistos.add(id(fluxo))
+        reconfigure = getattr(fluxo, "reconfigure", None)
+        if reconfigure is None or fluxo.isatty():
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (ValueError, OSError):
+            # Um fluxo fechado ou que não aceita a mudança fica como está.
+            continue
+
+
 def main(argv: list[str] | None = None) -> None:
     """Ponto de entrada do comando ``ine`` (CLI gerada pelo Fire).
 
@@ -499,7 +539,10 @@ def main(argv: list[str] | None = None) -> None:
     escreve uma linha curta ``Erro: ...`` e sai com código 1; o traceback segue
     para o registo (visível com ``--log-level debug`` e sempre escrito em
     ``--log-file``). ``--tidy`` e ``--dados`` funcionam em qualquer posição.
+    Uma resposta de erro do INE (ex. indicador inexistente) é um desses erros.
+    A saída redirecionada para ficheiro ou pipe é sempre UTF-8.
     """
+    _saidas_utf8()
     args = list(sys.argv[1:] if argv is None else argv)
     # Compatibilidade: ``ine VARCD [--dados] ...`` (sem subcomando) -> inspecionar.
     if args and not args[0].startswith("-") and args[0] not in _COMANDOS:

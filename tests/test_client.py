@@ -39,6 +39,8 @@ from ine.client import (
     _inicio_do_periodo,
     _juntar,
     _linha_catalogo,
+    _mensagem_erro_ine,
+    _por_pedir,
 )
 
 # --------------------------------------------------------------------------- #
@@ -298,6 +300,16 @@ def test_sem_acentos() -> None:
         ("4º Trimestre de 2021", None, "2021-10-01"),
         ("2018", "20180101", "2018-01-01"),  # anual via categ_ord
         ("2018", None, "2018-01-01"),  # anual via rótulo
+        ("S5A20111", None, "2011-01-01"),  # código trimestral: 1.º dia do trimestre
+        ("S5A20262", None, "2026-04-01"),
+        ("S5A20263", None, "2026-07-01"),
+        ("S5A20264", None, "2026-10-01"),
+        ("2nd Quarter 2026", None, "2026-04-01"),  # rótulos trimestrais em inglês
+        ("4th Quarter 2025", None, "2025-10-01"),
+        ("Q2 2026", None, "2026-04-01"),
+        ("June 2026", None, "2026-06-01"),  # rótulos mensais em inglês
+        ("May 2024", None, "2024-05-01"),
+        ("December 2005", None, "2005-12-01"),
     ],
 )
 def test_parse_periodo_ok(
@@ -359,6 +371,11 @@ def test_como_lista() -> None:
     assert _como_lista(None) == []
     assert _como_lista({"a": 1}) == [{"a": 1}]  # dict solto -> lista de um
     assert _como_lista([1, 2]) == [1, 2]
+    # Um tuplo ou um conjunto de códigos é uma lista de códigos, não um código.
+    assert _como_lista(("S3A200501", "S3A200502")) == ["S3A200501", "S3A200502"]
+    assert _como_lista({"20", "17"}) == ["17", "20"]  # ordenado
+    assert _como_lista(frozenset({"20", "17"})) == ["17", "20"]
+    assert _como_lista("17") == ["17"]
 
 
 def test_juntar() -> None:
@@ -366,6 +383,8 @@ def test_juntar() -> None:
     assert _juntar("17") == "17"
     assert _juntar(["17", "20"]) == "17,20"
     assert _juntar([17, 20]) == "17,20"
+    assert _juntar(("17", "20")) == "17,20"
+    assert _juntar({"20", "17"}) == "17,20"  # conjunto: sempre o mesmo pedido
 
 
 # --------------------------------------------------------------------------- #
@@ -671,6 +690,8 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
         ("2005-06", "2005-06-01"),
         ("2005Q2", "2005-04-01"),
         ("2005-06-15", "2005-06-15"),
+        (2005, "2005-01-01"),  # inteiro (Fire): como o texto, não 1970
+        ("2005", "2005-01-01"),
     ],
 )
 def test_inicio_do_periodo(valor: str | int, esperado: str) -> None:
@@ -1017,3 +1038,269 @@ def test_live_producao_industrial() -> None:
     assert len(df) == 12
     assert set(df["dim_3"].unique()) == {"17"}
     assert df["periodo"].min() == pd.Timestamp("2019-01-01")
+
+
+# --------------------------------------------------------------------------- #
+# Respostas de erro do INE (Sucesso/Falso) e pedidos sem dados
+# --------------------------------------------------------------------------- #
+
+# Resposta real do INE a um indicador inexistente (HTTP 200, sondada em 2026-12-11).
+_ERRO_INDICADOR = json.dumps(
+    [
+        {
+            "Sucesso": {
+                "Falso": [
+                    {
+                        "IndicadorCod": "9999999",
+                        "Lingua": "PT",
+                        "DataExtracao": "2026-12-11T15:13:24.950Z",
+                        "Msg": "(PT) O código do indicador não existe. / (EN) The indicator code does not exist.",
+                        "Cod": "1",
+                    }
+                ]
+            }
+        }
+    ],
+    ensure_ascii=False,
+)
+
+
+def _erro(msg: str, cod: str = "4") -> str:
+    """Uma resposta de erro do INE (``Sucesso``/``Falso``) com ``Msg`` e ``Cod``."""
+    return json.dumps(
+        [{"Sucesso": {"Falso": [{"IndicadorCod": "0011889", "Msg": msg, "Cod": cod}]}}],
+        ensure_ascii=False,
+    )
+
+
+class FakeAPIErros(FakeAPI):
+    """Como ``FakeAPI``, mas responde como o INE a códigos inválidos.
+
+    O indicador 9999999 não existe; um período fora da metainformação em
+    ``Dim1`` ou o setor 99 em ``Dim3`` dão a resposta de erro do INE.
+    """
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde com o erro do INE a códigos inválidos; o resto como ``FakeAPI``."""
+        if params.get("varcd") == "9999999":
+            return _ERRO_INDICADOR
+        if url == BASE_URL:
+            dim1 = str(params.get("Dim1") or "")
+            if dim1 and not set(dim1.split(",")) <= set(COD_PARA_ROTULO):
+                self.chamadas.append(dict(params))
+                return _erro("(PT) Código(s) em Dim1 não válido(s)")
+            if params.get("Dim3") == "99":
+                self.chamadas.append(dict(params))
+                return _erro("(PT) Código(s) em Dim3 não válido(s)")
+        return super().get(url, params)
+
+
+def test_node_resposta_de_erro_levanta() -> None:
+    """Uma resposta Sucesso/Falso é ValueError com a mensagem do INE."""
+    with pytest.raises(ValueError, match="O código do indicador não existe") as exc:
+        INEClient._node(_ERRO_INDICADOR)
+    assert "Cod 1" in str(exc.value)
+    # Um pedido válido (Verdadeiro, ou sem Sucesso) passa, com ou sem dados.
+    ok = '[{"Dados": {}, "Sucesso": {"Verdadeiro": [{"Msg": "OK"}]}}]'
+    assert INEClient._node(ok)["Dados"] == {}
+
+
+def test_mensagem_erro_ine() -> None:
+    """Junta a Msg e o Cod de cada registo; tolera registos estranhos."""
+    assert _mensagem_erro_ine([{"Msg": "A", "Cod": "4"}, {"Msg": "B"}, "x"]) == (
+        "o INE recusou o pedido: A (Cod 4); B"
+    )
+    assert _mensagem_erro_ine([]) == "o INE recusou o pedido: sem mensagem"
+
+
+def test_indicador_inexistente_levanta(cliente: INEClient) -> None:
+    """metadados, titulo, periodos e obter levantam em vez de devolver vazio."""
+    fake = FakeAPIErros()
+    _ligar(cliente, fake)
+    for chamar in (
+        lambda: cliente.metadados("9999999"),
+        lambda: cliente.titulo("9999999"),
+        lambda: cliente.periodos("9999999"),
+        lambda: cliente.obter("9999999"),
+    ):
+        with pytest.raises(ValueError, match="O código do indicador não existe"):
+            chamar()
+    assert fake.chamadas == []
+
+
+def test_obter_periodo_invalido_no_bloco_levanta(cliente: INEClient) -> None:
+    """Um período inválido num bloco levanta logo, sem passar ao modo lento."""
+    fake = FakeAPIErros()
+    _ligar(cliente, fake)
+    with pytest.raises(ValueError, match=r"Dim1 não válido"):
+        cliente.obter("0011889", dims={1: ["S3A200501", "S3A209901"]})
+    assert [c["Dim1"] for c in fake.chamadas] == ["S3A200501,S3A209901"]
+
+
+def test_obter_categoria_invalida_falha_logo(cliente: INEClient) -> None:
+    """Um código de categoria errado falha ao 1.º pedido, não período a período.
+
+    Antes, a resposta de erro passava por «sem dados» e o cliente pedia a série
+    toda período a período (mais de 5 minutos no INE real).
+    """
+    fake = FakeAPIErros()
+    _ligar(cliente, fake)
+    with pytest.raises(ValueError, match=r"Dim3 não válido"):
+        cliente.obter("0011889", dims={3: ["99"]}, inicio="2005-01")
+    assert len(fake.chamadas) == 1
+
+
+class FakeAPIVazia(FakeAPI):
+    """Pedido válido sem dados: ``Verdadeiro`` e ``Dados`` vazio."""
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Responde à metainformação como ``FakeAPI``; aos dados, sem dados."""
+        if url == META_URL:
+            return super().get(url, params)
+        self.chamadas.append(dict(params))
+        return json.dumps(
+            [{"IndicadorCod": "0011889", "Dados": {}, "Sucesso": {"Verdadeiro": []}}]
+        )
+
+
+@pytest.mark.parametrize(
+    ("inicio", "fim"),
+    [("2005-01", None), (None, "2005-03"), ("2005", "2005")],
+)
+def test_obter_sem_dados_com_janela_devolve_vazio(
+    cliente: INEClient, inicio: str | None, fim: str | None
+) -> None:
+    """Sem linhas em nenhum pedido, inicio/fim dão vazio, não KeyError 'periodo'."""
+    _ligar(cliente, FakeAPIVazia())
+    assert cliente.obter("0011889", inicio=inicio, fim=fim).empty
+    df = cliente.obter("0011889", dims={1: ["S3A200501"]}, inicio=inicio, fim=fim)
+    assert df.empty
+    tidy = cliente.obter("0011889", tidy=True, inicio=inicio, fim=fim)
+    assert tidy.empty
+    assert {"date", "value", "unit"} <= set(tidy.columns)
+
+
+class FakeAPIMultiVazio(FakeAPI):
+    """Um pedido de vários períodos vem sem dados; um período só traz dados."""
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """Esvazia ``Dados`` quando ``Dim1`` tem mais do que um período."""
+        txt = super().get(url, params)
+        if url == META_URL or "," not in str(params.get("Dim1") or ""):
+            return txt
+        node = json.loads(txt)
+        node[0]["Dados"] = {}
+        return json.dumps(node, ensure_ascii=False)
+
+
+def test_obter_bloco_vazio_nao_salta_periodos(cliente: INEClient) -> None:
+    """Um 1.º bloco sem dados pede todos os seus períodos, incluindo o primeiro.
+
+    Antes pedia só ``bloco[1:]`` e janeiro perdia-se.
+    """
+    fake = FakeAPIMultiVazio()
+    _ligar(cliente, fake)
+    df = cliente.obter("0011889")
+    assert sorted(df["periodo_cod"].unique()) == COD_ORDENADO
+    assert len(df) == 6
+    assert [c["Dim1"] for c in fake.chamadas] == [
+        "S3A200501,S3A200502,S3A200503",
+        *COD_ORDENADO,
+    ]
+
+
+def test_obter_bloco_vazio_volta_a_testar_o_modo(cliente: INEClient) -> None:
+    """Um bloco sem dados não fixa o modo lento: o bloco seguinte volta a testar."""
+    fake = FakeAPISoUltimo()  # janeiro e fevereiro sem dados; março com dados
+    _ligar(cliente, fake)
+    df = cliente.obter("0011889", tam_bloco=2)
+    assert df["periodo_cod"].unique().tolist() == ["S3A200503"]
+    # Bloco 1 (vazio): o teste e os seus 2 períodos; bloco 2: um só pedido.
+    assert [c["Dim1"] for c in fake.chamadas] == [
+        "S3A200501,S3A200502",
+        "S3A200501",
+        "S3A200502",
+        "S3A200503",
+    ]
+
+
+def test_por_pedir_nunca_salta_um_periodo() -> None:
+    """Os períodos que o teste não trouxe, por ordem; o primeiro também."""
+    rotulos = {"a": "A", "b": "B", "c": "C"}
+    # Só o primeiro veio (API sem vários períodos por pedido): os restantes.
+    assert _por_pedir(["a", "b", "c"], {"A"}, rotulos) == ["b", "c"]
+    # Nada veio: todos, incluindo o primeiro.
+    assert _por_pedir(["a", "b", "c"], set(), rotulos) == ["a", "b", "c"]
+    # Um bloco de um período já foi pedido sozinho.
+    assert _por_pedir(["a"], set(), rotulos) == []
+    # Sem rótulo conhecido: o primeiro conta como recebido se veio algum período.
+    assert _por_pedir(["x", "y"], {"X"}, {}) == ["y"]
+    assert _por_pedir(["x", "y"], set(), {}) == ["x", "y"]
+
+
+def test_obter_aceita_tuplo_e_conjunto(cliente: INEClient) -> None:
+    """Códigos em tuplo ou conjunto seguem como lista, não como o seu repr."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    df = cliente.obter("0011889", dims={1: ("S3A200501", "S3A200502"), 3: {"20", "17"}})
+    assert sorted(df["periodo_cod"].unique()) == ["S3A200501", "S3A200502"]
+    assert [(c["Dim1"], c["Dim3"]) for c in fake.chamadas] == [
+        ("S3A200501,S3A200502", "17,20")
+    ]
+    fake.chamadas.clear()
+    df = cliente.obter("0011889", dims={1: {"S3A200503", "S3A200501"}})
+    assert fake.chamadas[0]["Dim1"] == "S3A200501,S3A200503"
+    assert sorted(df["periodo_cod"].unique()) == ["S3A200501", "S3A200503"]
+    with pytest.raises(ValueError, match="está vazio"):
+        cliente.obter("0011889", dims={3: frozenset()})
+
+
+def test_obter_metadados_de_outro_idioma_sao_relidos(cliente: INEClient) -> None:
+    """Com metadados em PT e lang="EN" relê-se a metainformação: as datas certas."""
+    fake = FakeAPIBilingue()
+    _ligar(cliente, fake)
+    md_pt = cliente.metadados("0011889")
+    assert md_pt.lang == "PT"
+    df = cliente.obter("0011889", metadados=md_pt, lang="EN")
+    assert sorted(df["periodo_cod"].unique()) == COD_ORDENADO
+    assert sorted(df["periodo"].unique()) == [
+        pd.Timestamp("2005-01-01"),
+        pd.Timestamp("2005-02-01"),
+        pd.Timestamp("2005-03-01"),
+    ]
+    assert len(fake.chamadas) == 1  # vários períodos por pedido, com os rótulos EN
+
+
+def test_obter_metadados_no_mesmo_idioma_nao_sao_relidos(
+    cliente: INEClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No mesmo idioma (ou sem idioma conhecido) usa a metainformação passada."""
+    _ligar(cliente, FakeAPIBilingue())
+    md_en = cliente.metadados("0011889", lang="en")
+    md_sem = cliente.metadados("0011889")
+    md_sem.lang = None
+
+    def proibido(*_a: object, **_k: object) -> Metadados:
+        pytest.fail("não devia reler a metainformação")
+
+    monkeypatch.setattr(cliente, "metadados", proibido)
+    assert len(cliente.obter("0011889", metadados=md_en, lang="EN")) == 6
+    assert len(cliente.obter("0011889", metadados=md_sem)) == 6
+
+
+@pytest.mark.parametrize("modo_lento", [False, True])
+def test_obter_blocos_seguintes_usam_o_modo_detetado(
+    cliente: INEClient, modo_lento: bool
+) -> None:
+    """Depois do 1.º bloco, os seguintes seguem o modo detetado, sem novo teste."""
+    fake = FakeAPI(modo_lento=modo_lento)
+    _ligar(cliente, fake)
+    df = cliente.obter("0011889", tam_bloco=2)
+    assert sorted(df["periodo_cod"].unique()) == COD_ORDENADO
+    assert len(df) == 6
+    esperado = (
+        ["S3A200501,S3A200502", "S3A200502", "S3A200503"]
+        if modo_lento
+        else ["S3A200501,S3A200502", "S3A200503"]
+    )
+    assert [c["Dim1"] for c in fake.chamadas] == esperado
