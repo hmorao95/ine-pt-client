@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
+### Security
+
+- The publish workflow runs only for a published release: the manual trigger,
+  which could upload from any branch and skipped the version check, is gone.
+  The check now also covers `__version__`, and its actions are pinned to
+  commits.
+
 ### Changed
 
 - Renamed to `ine-client` (was `ine-pt-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
@@ -356,7 +365,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-client/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-client/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/hmorao95/ine-client/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hmorao95/ine-client/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/hmorao95/ine-client/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/hmorao95/ine-client/compare/v0.3.3...v0.3.4

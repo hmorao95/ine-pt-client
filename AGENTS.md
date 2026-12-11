@@ -151,7 +151,7 @@ committed or shipped in the package.
   3. commit, push, wait for CI;
   4. `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - Releases publish to PyPI as `ine-client`: publishing a GitHub release runs
-  `.github/workflows/publish.yml` (also `workflow_dispatch`), which on a release
-  checks that the tag, `pyproject` and `CITATION` versions agree, then runs
+  `.github/workflows/publish.yml` (release only, no manual trigger), which
+  checks that the tag, `pyproject`, `CITATION` and `__version__` agree, then runs
   `uv build` and `uv publish` through PyPI Trusted Publishing (needs the Trusted
   Publisher and the `pypi` environment).

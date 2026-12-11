@@ -319,7 +319,7 @@ by CAE division.
 
 If you use this package, please cite it (see CITATION.cff):
 
-> Morão, H. (2026). *ine-client* (version 0.5.0). https://pypi.org/project/ine-client/
+> Morão, H. (2026). *ine-client* (version 0.6.0). https://pypi.org/project/ine-client/
 
 ## Data and terms
 

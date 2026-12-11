@@ -1,12 +1,13 @@
 name: Publish
 
-# Publishes to PyPI as ine-client when a GitHub release is published (or by hand
-# with workflow_dispatch). Uses PyPI Trusted Publishing (OIDC), so no token is
-# stored; the Trusted Publisher and the `pypi` environment must exist.
+# Publishes to PyPI as ine-client when a GitHub release is published. Uses PyPI
+# Trusted Publishing (OIDC), so no token is stored; the Trusted Publisher and
+# the `pypi` environment (deployments limited to `v*` tags) must exist. There
+# is no manual trigger: it could run from any branch and upload whatever is
+# there.
 on:
   release:
     types: [published]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,19 +18,21 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     steps:
-      - uses: actions/checkout@v7
+      # Actions are pinned to a commit, not a tag: this job can upload to PyPI,
+      # and a tag can be moved to other code. Dependabot keeps the pins current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Version consistency (tag == pyproject == CITATION)
-        if: github.event_name == 'release'
+      - name: Version consistency (tag == pyproject == CITATION == __version__)
         run: |
           pyproject=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/^version = "([^"]+)".*/\1/')
           citation=$(grep -m1 '^version:' CITATION.cff | sed -E 's/^version: *"?([0-9][0-9.]*).*/\1/')
+          module=$(grep -m1 '^__version__ = ' src/ine/__init__.py | sed -E 's/^__version__ = "([^"]+)".*/\1/')
           tag="${GITHUB_REF_NAME#v}"
-          echo "pyproject=$pyproject citation=$citation tag=$tag"
-          test "$pyproject" = "$citation" && test "$pyproject" = "$tag"
+          echo "pyproject=$pyproject citation=$citation module=$module tag=$tag"
+          test "$pyproject" = "$citation" && test "$pyproject" = "$module" && test "$pyproject" = "$tag"
 
       - name: Build
         run: uv build
