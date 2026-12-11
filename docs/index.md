@@ -1,4 +1,4 @@
-# ine-client
+# ine-pt-client
 
 A typed Python client for the **Statistics Portugal (INE, Instituto Nacional de
 Estatística)** JSON indicator API.

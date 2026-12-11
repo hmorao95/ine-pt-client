@@ -1,7 +1,7 @@
-# ine-client
+# ine-pt-client
 
-[![Tests](https://github.com/hmorao95/ine-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-client/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/ine-client.svg)](https://pypi.org/project/ine-client/)
+[![Tests](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ine-pt-client.svg)](https://pypi.org/project/ine-pt-client/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -49,12 +49,12 @@ INE's own naming (`obter` = fetch, `periodo` = period, `valor` = value).
 ## Installation
 
 ```bash
-uv add ine-client
+uv add ine-pt-client
 # or
-pip install ine-client
+pip install ine-pt-client
 ```
 
-The distribution is `ine-client`; the import name is `ine`. Requires Python
+The distribution is `ine-pt-client`; the import name is `ine`. Requires Python
 3.12 or newer. No API key or other secret is needed.
 
 ## Usage
@@ -156,9 +156,9 @@ sorted by the dimension columns, then `date`.
 an optional extra:
 
 ```bash
-uv add "ine-client[polars]"
+uv add "ine-pt-client[polars]"
 # or
-pip install "ine-client[polars]"
+pip install "ine-pt-client[polars]"
 ```
 
 ### Incremental updates
@@ -319,7 +319,7 @@ by CAE division.
 
 If you use this package, please cite it (see CITATION.cff):
 
-> Morão, H. (2026). *ine-client* (version 0.6.0). https://pypi.org/project/ine-client/
+> Morão, H. (2026). *ine-pt-client* (version 0.6.0). https://pypi.org/project/ine-pt-client/
 
 ## Data and terms
 

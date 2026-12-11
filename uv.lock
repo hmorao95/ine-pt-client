@@ -544,7 +544,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ine-client"
+name = "ine-pt-client"
 version = "0.6.0"
 source = { editable = "." }
 default-groups = ["dev", "typing"]

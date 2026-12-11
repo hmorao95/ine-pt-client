@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Renamed to `ine-client` (was `ine-pt-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
+- Renamed to `ine-pt-client` (was `ine-pt-api`): the PyPI distribution and the repository. The `ine-client` name used in 0.5.0 was never published to PyPI. The import package (`ine`) and the `ine` command are unchanged.
 
 ### Fixed
 
@@ -365,14 +365,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-client/compare/v0.6.0...HEAD
-[0.6.0]: https://github.com/hmorao95/ine-client/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/hmorao95/ine-client/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/hmorao95/ine-client/compare/v0.3.4...v0.4.0
-[0.3.4]: https://github.com/hmorao95/ine-client/compare/v0.3.3...v0.3.4
-[0.3.3]: https://github.com/hmorao95/ine-client/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/hmorao95/ine-client/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/hmorao95/ine-client/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/hmorao95/ine-client/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/hmorao95/ine-client/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/hmorao95/ine-client/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hmorao95/ine-pt-client/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.4...v0.4.0
+[0.3.4]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/hmorao95/ine-pt-client/releases/tag/v0.1.0

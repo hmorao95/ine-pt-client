@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "ine-client: A typed Python client for the Statistics Portugal (INE) indicator API"
+title: "ine-pt-client: A typed Python client for the Statistics Portugal (INE) indicator API"
 abstract: >-
   A typed Python client for the Statistics Portugal (INE) JSON indicator API
   that reads indicator metadata, downloads full time series across any
@@ -14,8 +14,8 @@ authors:
 version: "0.6.0"
 date-released: "2026-12-11"
 license: MIT
-repository-code: "https://github.com/hmorao95/ine-client"
-url: "https://github.com/hmorao95/ine-client"
+repository-code: "https://github.com/hmorao95/ine-pt-client"
+url: "https://github.com/hmorao95/ine-pt-client"
 keywords:
   - statistics
   - portugal

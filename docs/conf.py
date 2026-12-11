@@ -1,4 +1,4 @@
-"""Sphinx configuration for the ine-client documentation site."""
+"""Sphinx configuration for the ine-pt-client documentation site."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 # Import the package from src/ for autodoc.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-project = "ine-client"
+project = "ine-pt-client"
 author = "Hugo Morão"
 copyright = "2026, Hugo Morão"  # noqa: A001 - Sphinx requires this global name
 
 try:
-    release = metadata.version("ine-client")
+    release = metadata.version("ine-pt-client")
 except metadata.PackageNotFoundError:  # pragma: no cover - not installed
     release = "0.0.0"
 version = release
@@ -45,8 +45,8 @@ intersphinx_mapping = {
 }
 
 html_theme = "pydata_sphinx_theme"
-html_title = "ine-client"
+html_title = "ine-pt-client"
 html_theme_options = {
-    "github_url": "https://github.com/hmorao95/ine-client",
+    "github_url": "https://github.com/hmorao95/ine-pt-client",
     "navigation_with_keys": True,
 }
