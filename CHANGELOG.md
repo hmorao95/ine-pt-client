@@ -18,6 +18,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `cli.py` is renamed `cli`, and the console script now targets
   `ine.cli:cli`; `ine.__main__` no longer re-exports it. Public imports from
   `ine` are unchanged (`ine.main` is still the CLI entry point).
+- Pre-commit hooks are pinned to commit SHAs, with ruff and codespell at the
+  versions in `uv.lock`. New hooks check `pyproject.toml`
+  (validate-pyproject), that `uv.lock` is current (uv-lock) and the GitHub
+  workflows (zizmor, actionlint, check-github-workflows).
+- `.gitattributes` keeps line endings LF in the repository; `.editorconfig`
+  and a pull-request template are added.
+
+### Security
+
+- The CI and docs workflows pin their actions to commits instead of tags
+  (`actions/checkout` v7.0.1, `astral-sh/setup-uv` v10.4.2,
+  `actions/upload-artifact` v7.0.2), as the publish workflow already did; a
+  tag can be moved to other code. The publish workflow moves to setup-uv
+  v10.4.2.
+- The workflows' `actions/checkout` steps no longer leave the job's GitHub
+  token in the checkout (`persist-credentials: false`); no job pushes. CI's
+  token is read-only (`permissions: contents: read`).
+- Dependabot proposes only releases at least seven days old (`cooldown`);
+  security updates are not delayed.
 
 ## [0.6.0] - 2026-12-11
 
