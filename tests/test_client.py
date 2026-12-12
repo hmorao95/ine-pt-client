@@ -9,8 +9,7 @@ Os testes principais não tocam na rede: simulam as respostas da API ao nível d
 from __future__ import annotations
 
 import json
-from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pytest
@@ -23,25 +22,23 @@ from ine import (
     LIMITE_CATALOGO,
     LIMITE_INE,
     META_URL,
-    Categoria,
-    Dimensao,
     INEClient,
-    Metadados,
-    parse_periodo,
-    sem_acentos,
-    to_number,
 )
 from ine.client import (
     CATALOGO_ORG_INE,
     _blocos,
     _como_lista,
-    _fim_do_periodo,
-    _inicio_do_periodo,
     _juntar,
     _linha_catalogo,
     _mensagem_erro_ine,
     _por_pedir,
 )
+
+if TYPE_CHECKING:
+    from ine import (
+        Dimensao,
+        Metadados,
+    )
 
 # --------------------------------------------------------------------------- #
 # Dados de exemplo (formato real da API, em miniatura)
@@ -282,84 +279,6 @@ def _dim(md: Metadados, num: int) -> Dimensao:
 # --------------------------------------------------------------------------- #
 
 
-def test_sem_acentos() -> None:
-    """Remove acentos e passa a minúsculas."""
-    assert sem_acentos("Março") == "marco"
-    assert sem_acentos("ÁÉÍ Ção") == "aei cao"
-
-
-@pytest.mark.parametrize(
-    ("chave", "ordem", "esperado"),
-    [
-        ("S3A200501", "20050101", "2005-01-01"),  # mensal via categ_ord
-        ("Janeiro de 2005", None, "2005-01-01"),  # mensal via rótulo
-        ("Marco de 2026", None, "2026-03-01"),  # rótulo sem acento
-        ("S7M2019-03", None, "2019-03-01"),  # AAAA-MM no código
-        ("S3A200512", None, "2005-12-01"),  # AAAAMM colado
-        ("1.º Trimestre de 2020", None, "2020-01-01"),  # trimestral
-        ("4º Trimestre de 2021", None, "2021-10-01"),
-        ("2018", "20180101", "2018-01-01"),  # anual via categ_ord
-        ("2018", None, "2018-01-01"),  # anual via rótulo
-        ("S5A20111", None, "2011-01-01"),  # código trimestral: 1.º dia do trimestre
-        ("S5A20262", None, "2026-04-01"),
-        ("S5A20263", None, "2026-07-01"),
-        ("S5A20264", None, "2026-10-01"),
-        ("2nd Quarter 2026", None, "2026-04-01"),  # rótulos trimestrais em inglês
-        ("4th Quarter 2025", None, "2025-10-01"),
-        ("Q2 2026", None, "2026-04-01"),
-        ("June 2026", None, "2026-06-01"),  # rótulos mensais em inglês
-        ("May 2024", None, "2024-05-01"),
-        ("December 2005", None, "2005-12-01"),
-    ],
-)
-def test_parse_periodo_ok(
-    chave: str, ordem: str | None, esperado: pd.Timestamp
-) -> None:
-    """Interpreta códigos e rótulos mensais, trimestrais e anuais."""
-    assert parse_periodo(chave, ordem) == pd.Timestamp(esperado)
-
-
-def test_parse_periodo_invalido() -> None:
-    """Devolve NaT quando não encontra nenhuma data."""
-    assert pd.isna(parse_periodo("sem data aqui"))
-
-
-def test_parse_periodo_prefere_ordem_ao_rotulo() -> None:
-    """A categ_ord tem prioridade: mesmo com rótulo enganador, vence a ordem."""
-    assert parse_periodo("Dezembro de 1999", "20200101") == pd.Timestamp("2020-01-01")
-
-
-@pytest.mark.parametrize(
-    ("chave", "esperado"),
-    [
-        ("1.º Semestre de 2024", "2024-01-01"),
-        ("2º Semestre de 2024", "2024-07-01"),
-        ("2nd Semester 2024", "2024-07-01"),
-    ],
-)
-def test_parse_periodo_semestre(chave: str, esperado: str) -> None:
-    """Um rótulo semestral começa em janeiro ou em julho, não sempre em janeiro."""
-    assert parse_periodo(chave) == pd.Timestamp(esperado)
-
-
-@pytest.mark.parametrize("chave", ["2014 / 2015", "2023/2024", "2023-2024"])
-def test_parse_periodo_intervalo_de_anos_fica_nat(chave: str) -> None:
-    """Um intervalo de anos fica NaT, sem erro nem mês inventado; a ordem vence."""
-    assert pd.isna(parse_periodo(chave))
-    assert parse_periodo(chave, "20140901") == pd.Timestamp("2014-09-01")
-
-
-def test_to_number_notacao_europeia() -> None:
-    """Aceita vírgula decimal e ponto de milhar; o resto fica NaN."""
-    s = pd.Series(["90,71", "1.234,5", "100.00", "x", None])
-    out = to_number(s)
-    assert out[0] == pytest.approx(90.71)
-    assert out[1] == pytest.approx(1234.5)  # ponto de milhar removido
-    assert out[2] == pytest.approx(100.0)  # ponto decimal preservado
-    assert pd.isna(out[3])
-    assert pd.isna(out[4])
-
-
 def test_blocos() -> None:
     """Divide em blocos consecutivos, com o último possivelmente mais curto."""
     assert list(_blocos([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]]
@@ -390,42 +309,6 @@ def test_juntar() -> None:
 # --------------------------------------------------------------------------- #
 # Classes de dados
 # --------------------------------------------------------------------------- #
-
-
-def test_categoria_data() -> None:
-    """Uma categoria temporal converte-se na data do período."""
-    c = Categoria(
-        dim_num=1, codigo="S3A200501", descricao="Janeiro de 2005", ordem="20050101"
-    )
-    assert c.data == pd.Timestamp("2005-01-01")
-
-
-def test_dimensao_helpers() -> None:
-    """Os mapas por código e por descrição devolvem a categoria certa."""
-    cats = [Categoria(3, "17", "Pasta"), Categoria(3, "20", "Químicos")]
-    d = Dimensao(num=3, descricao="CAE", categorias=cats)
-    assert d.codigos == ["17", "20"]
-    assert d.por_codigo()["20"].descricao == "Químicos"
-    assert d.por_descricao()["Pasta"].codigo == "17"
-
-
-def test_metadados_dimensao_e_dim_tempo() -> None:
-    """Encontra dimensões pelo número e a temporal pela convenção (1)."""
-    md = Metadados(
-        varcd="X",
-        nome="n",
-        periodicidade=None,
-        primeiro=None,
-        ultimo=None,
-        unidade=None,
-        potencia10=None,
-        decimais=None,
-        atualizado=None,
-        dimensoes=[Dimensao(1, "tempo", []), Dimensao(3, "cae", [])],
-    )
-    assert _dim(md, 1).descricao == "tempo"
-    assert _dim(md, 3).descricao == "cae"
-    assert md.dimensao(99) is None
 
 
 # --------------------------------------------------------------------------- #
@@ -627,28 +510,6 @@ def test_obter_recorta_janela(cliente: INEClient) -> None:
 
 
 @pytest.mark.parametrize(
-    ("valor", "esperado"),
-    [
-        ("2005", "2005-12-31"),
-        (2005, "2005-12-31"),  # o Fire entrega --fim 2005 como int
-        ("2005-06", "2005-06-30"),
-        ("2005-6", "2005-06-30"),
-        ("2005-02", "2005-02-28"),
-        ("200502", "2005-02-28"),  # AAAAMM é um mês, não AAMMDD (2020-05-02)
-        (200506, "2005-06-30"),  # o Fire entrega --fim 200506 como int
-        ("2005-Q2", "2005-06-30"),
-        ("2005Q4", "2005-12-31"),
-        ("2005-q1", "2005-03-31"),
-        ("2005-06-15", "2005-06-15"),
-        (date(2005, 6, 15), "2005-06-15"),
-    ],
-)
-def test_fim_do_periodo(valor: str | int | date, esperado: str) -> None:
-    """Um fim ao ano, trimestre ou mês vai até ao último dia; um dia fica igual."""
-    assert _fim_do_periodo(valor) == pd.Timestamp(esperado)
-
-
-@pytest.mark.parametrize(
     ("fim", "esperados"),
     [
         ("2005", {"S3A200501", "S3A200502", "S3A200503"}),
@@ -680,23 +541,6 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
     df = cliente.obter("0011889", inicio="2005-02")
     assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
     assert len(cliente.obter("0011889", inicio="2005")["periodo_cod"].unique()) == 3
-
-
-@pytest.mark.parametrize(
-    ("valor", "esperado"),
-    [
-        ("200502", "2005-02-01"),
-        (200506, "2005-06-01"),
-        ("2005-06", "2005-06-01"),
-        ("2005Q2", "2005-04-01"),
-        ("2005-06-15", "2005-06-15"),
-        (2005, "2005-01-01"),  # inteiro (Fire): como o texto, não 1970
-        ("2005", "2005-01-01"),
-    ],
-)
-def test_inicio_do_periodo(valor: str | int, esperado: str) -> None:
-    """Um inicio AAAAMM é o primeiro dia desse mês; o resto lê-se como antes."""
-    assert _inicio_do_periodo(valor) == pd.Timestamp(esperado)
 
 
 def test_obter_limites_aaaamm(cliente: INEClient) -> None:
@@ -1022,22 +866,6 @@ def test_erro_persistente_falha(monkeypatch: pytest.MonkeyPatch) -> None:
 # --------------------------------------------------------------------------- #
 # Teste opcional contra a API real (desmarcado por omissão; -m live)
 # --------------------------------------------------------------------------- #
-
-
-@pytest.mark.live
-def test_live_producao_industrial() -> None:
-    """Obtém um ano da produção industrial do setor 17 na API real."""
-    cliente = INEClient()
-    md = cliente.metadados("0011889")
-    assert md.periodicidade == "Mensal"
-    assert md.dim_tempo is not None
-    assert len(md.dim_tempo.categorias) > 200
-    df = cliente.obter(
-        "0011889", dims={3: ["17"]}, inicio="2019-01-01", fim="2019-12-31"
-    )
-    assert len(df) == 12
-    assert set(df["dim_3"].unique()) == {"17"}
-    assert df["periodo"].min() == pd.Timestamp("2019-01-01")
 
 
 # --------------------------------------------------------------------------- #

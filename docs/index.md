@@ -9,8 +9,8 @@ time series awkward to download. This client hides them:
 
 - Works for **any** INE indicator (`varcd`), with any number of dimensions and
   any frequency (annual, quarterly, monthly).
-- Reads the metadata into typed dataclasses ({py:class}`~ine.Metadados`,
-  {py:class}`~ine.Dimensao`, {py:class}`~ine.Categoria`): name, frequency,
+- Reads the metadata into typed dataclasses ({py:class}`~ine.models.Metadados`,
+  {py:class}`~ine.models.Dimensao`, {py:class}`~ine.models.Categoria`): name, frequency,
   unit, dimensions and their categories.
 - Downloads the **full** series. Without a `Dim1` filter the API returns only
   the latest period, so the client enumerates the period codes from the

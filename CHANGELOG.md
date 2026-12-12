@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Code moved to the standard wrapper layout (`cli.py`, `client.py`,
+  `models.py`, `periods.py`, `parsing.py`, `tidy.py`, `incremental.py`): the
+  metadata dataclasses moved to `models.py`, `parse_periodo` and the period
+  bounds to `periods.py`, `sem_acentos` and `to_number` to `parsing.py`, the
+  tidy shape to `tidy.py` and the incremental-update helpers to
+  `incremental.py`; `client.py` keeps `INEClient`. The CLI entry point `main`
+  in `cli.py` is renamed `cli`, and the console script now targets
+  `ine.cli:cli`; `ine.__main__` no longer re-exports it. Public imports from
+  `ine` are unchanged (`ine.main` is still the CLI entry point).
+
 ## [0.6.0] - 2026-12-11
 
 ### Security

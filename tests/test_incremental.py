@@ -1,30 +1,24 @@
-"""Testes do formato tidy, do polars, do Parquet e da atualização incremental.
+"""Testes da atualização incremental (``ine.incremental``).
 
-Usam a mesma API simulada de ``tests/test_client.py`` (nunca a rede) e escrevem
-só em ``tmp_path``.
+``new_observations`` e ``update_csv`` correm contra a mesma API simulada de
+``tests/test_client.py`` (nunca a rede) e escrevem só em ``tmp_path``.
 """
 
 from __future__ import annotations
 
 import json
-import sys
 from typing import TYPE_CHECKING, Any
 
-import fire
 import pandas as pd
-import polars as pl
 import pytest
 
 from ine import META_URL, INEClient
-from ine.cli import _Cli, main
-from ine.client import _ler_existente
+from ine.incremental import _ler_existente
 from tests import test_client
 from tests.test_client import FakeAPI, _ligar
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-COLUNAS_TIDY = ["date", "indicator", "geo", "dim_3", "value", "unit"]
 
 
 @pytest.fixture
@@ -33,103 +27,6 @@ def cliente() -> INEClient:
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPI())
     return c
-
-
-# --------------------------------------------------------------------------- #
-# tidy
-# --------------------------------------------------------------------------- #
-
-
-def test_tidy_colunas_tipos_e_ordem(cliente: INEClient) -> None:
-    """tidy=True dá exatamente date, dimensões, value e unit, ordenados."""
-    df = cliente.obter("0011889", tidy=True)
-    assert list(df.columns) == COLUNAS_TIDY
-    assert df["date"].dtype == "datetime64[ns]"
-    for c in ("indicator", "geo", "dim_3", "unit"):
-        assert isinstance(df[c].dtype, pd.StringDtype), c
-    assert df["value"].dtype == "float64"
-    # Ordenado pelas dimensões e depois pela data.
-    assert df["dim_3"].tolist() == ["17"] * 3 + ["20"] * 3
-    assert df["date"].tolist()[:3] == [
-        pd.Timestamp("2005-01-01"),
-        pd.Timestamp("2005-02-01"),
-        pd.Timestamp("2005-03-01"),
-    ]
-    assert df["indicator"].unique().tolist() == ["0011889"]
-    assert df["unit"].unique().tolist() == ["Índice"]
-    assert df["value"].iloc[0] == pytest.approx(90.71)
-    assert df.index.tolist() == list(range(6))
-
-
-def test_tidy_omissao_nao_muda(cliente: INEClient) -> None:
-    """Sem tidy, as colunas de sempre mantêm-se."""
-    df = cliente.obter("0011889")
-    assert "valor" in df.columns
-    assert "value" not in df.columns
-
-
-def test_tidy_unidade_em_falta_e_confidencial(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sem UnidadeMedida a unidade fica <NA>; valores confidenciais ficam NaN."""
-    meta = json.loads(test_client._meta_json())
-    del meta[0]["UnidadeMedida"]
-    monkeypatch.setattr(test_client, "_meta_json", lambda: json.dumps(meta))
-    c = INEClient(pausa=0, pausa_lento=0)
-    _ligar(c, FakeAPI(confidencial=True))
-    df = c.obter("0011889", tidy=True)
-    assert list(df.columns) == COLUNAS_TIDY
-    assert df["unit"].isna().all()
-    assert df.loc[df["dim_3"] == "17", "value"].isna().all()
-    assert len(df) == 6
-
-
-def test_tidy_sem_periodos(cliente: INEClient) -> None:
-    """Uma janela vazia dá um frame tidy vazio, mas com as colunas certas."""
-    df = cliente.obter("0011889", inicio="2030-01-01", tidy=True)
-    assert df.empty
-    assert list(df.columns) == ["date", "indicator", "value", "unit"]
-
-
-# --------------------------------------------------------------------------- #
-# polars
-# --------------------------------------------------------------------------- #
-
-
-def test_as_polars(cliente: INEClient) -> None:
-    """as_polars devolve um polars.DataFrame com as mesmas colunas."""
-    df = cliente.obter("0011889", as_polars=True)
-    assert isinstance(df, pl.DataFrame)
-    assert df.columns == list(cliente.obter("0011889").columns)
-    tidy = cliente.obter("0011889", tidy=True, as_polars=True)
-    assert isinstance(tidy, pl.DataFrame)
-    assert tidy.columns == COLUNAS_TIDY
-    assert tidy.height == 6
-
-
-def test_as_polars_sem_polars(
-    cliente: INEClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Sem polars instalado, a mensagem diz como instalar o extra."""
-    monkeypatch.setitem(sys.modules, "polars", None)
-    with pytest.raises(ImportError, match=r"ine-pt-client\[polars\]"):
-        cliente.obter("0011889", as_polars=True)
-
-
-# --------------------------------------------------------------------------- #
-# Parquet
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.parametrize("tidy", [False, True])
-def test_to_parquet_ida_e_volta(cliente: INEClient, tmp_path: Path, tidy: bool) -> None:
-    """O Parquet relido é igual ao DataFrame obtido."""
-    destino = cliente.to_parquet(tmp_path / "x.parquet", "0011889", tidy=tidy)
-    esperado = cliente.obter("0011889", tidy=tidy)
-    pd.testing.assert_frame_equal(pd.read_parquet(destino), esperado)
-
-
-# --------------------------------------------------------------------------- #
-# update_csv / new_observations
-# --------------------------------------------------------------------------- #
 
 
 @pytest.mark.parametrize("tidy", [False, True])
@@ -410,57 +307,3 @@ def test_ler_existente_mantem_codigos_em_texto(tmp_path: Path) -> None:
     assert lido["varcd"].tolist() == ["0011889"]
     assert lido["periodo"].dtype == "datetime64[ns]"
     assert lido["valor"].dtype == "float64"
-
-
-# --------------------------------------------------------------------------- #
-# CLI
-# --------------------------------------------------------------------------- #
-
-
-@pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
-    """Liga todos os clientes à API simulada e anula as pausas."""
-    api = FakeAPI()
-    monkeypatch.setattr(
-        INEClient, "_get", lambda self, url, params: api.get(url, params)
-    )
-    monkeypatch.setattr("ine.client.time.sleep", lambda _s: None)
-    return api
-
-
-def test_cli_tidy_parquet_e_update_csv(
-    fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """--tidy, to-parquet, update-csv e obter --out .parquet pela CLI."""
-    monkeypatch.chdir(tmp_path)
-    cli = _Cli()
-    texto = fire.Fire(cli, command=["obter", "0011889", "--tidy"])
-    assert "unit" in texto
-    assert "periodo_label" not in texto
-
-    estado = fire.Fire(cli, command=["to-parquet", "x.parquet", "0011889", "--tidy"])
-    assert "x.parquet" in estado
-    lido = pd.read_parquet(tmp_path / "outputs" / "x.parquet")
-    assert list(lido.columns) == COLUNAS_TIDY
-
-    fire.Fire(cli, command=["obter", "0011889", "--out", "y.parquet"])
-    assert len(pd.read_parquet(tmp_path / "outputs" / "y.parquet")) == 6
-
-    estado = fire.Fire(
-        cli, command=["update-csv", "u.csv", "0011889", "--dims", "{3: [17]}"]
-    )
-    assert estado.startswith("3 linhas novas/revistas")
-    fire.Fire(cli, command=["update_csv", "t.csv", "0011889", "--tidy"])
-    assert list(pd.read_csv(tmp_path / "outputs" / "t.csv").columns) == COLUNAS_TIDY
-
-
-def test_main_reconhece_comandos_novos(
-    fake: FakeAPI,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """main() não confunde os comandos novos com a forma antiga ``ine VARCD``."""
-    monkeypatch.chdir(tmp_path)
-    main(["update-csv", "m.csv", "0011889"])
-    assert "6 linhas novas/revistas" in capsys.readouterr().out

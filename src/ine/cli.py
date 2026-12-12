@@ -37,7 +37,7 @@ from wrapkit.log import LOG_LEVELS, PlainFormatter, configure_logging, package_l
 from ine.client import DEFAULT_LANG, INEClient
 
 if TYPE_CHECKING:
-    from ine.client import Metadados
+    from ine.models import Metadados
 
 # Quantas categorias mostrar por dimensão não temporal antes de abreviar.
 _MAX_CATEGORIAS = 8
@@ -155,7 +155,7 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
             f'--dims deve ser um dicionário, ex. \'{{3: ["17", "20"]}}\'; '
             f"recebido: {dims!r}"
         )
-        # ValueError, não TypeError: é um erro de utilização que main() mostra
+        # ValueError, não TypeError: é um erro de utilização que cli() mostra
         # como "Erro: ..." (código 1), em vez de um traceback.
         raise ValueError(msg)  # ruff: ignore[type-check-without-type-error]
     return {int(num): _codigos_em_texto(cods) for num, cods in dims.items()}
@@ -497,7 +497,7 @@ def _manter_codigos_em_texto() -> None:
     :data:`_PARAMETROS_CODIGO` para cada parâmetro de código, em todos os
     subcomandos que o têm. Vale para ``--dims X``, ``--dims=X`` e para a forma
     posicional, antes ou depois de outras opções. O Fire guarda isto no próprio
-    método, por isso chamar outra vez não faz mal. :func:`main` chama-a; os testes
+    método, por isso chamar outra vez não faz mal. :func:`cli` chama-a; os testes
     que usam o Fire diretamente também.
     """
     set_parse_fns(_Cli, _PARAMETROS_CODIGO)
@@ -528,7 +528,7 @@ def _saidas_utf8() -> None:
             continue
 
 
-def main(argv: list[str] | None = None) -> None:
+def cli(argv: list[str] | None = None) -> None:
     """Ponto de entrada do comando ``ine`` (CLI gerada pelo Fire).
 
     Args:

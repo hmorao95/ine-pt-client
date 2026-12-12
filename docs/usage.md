@@ -5,7 +5,7 @@
 INE's API only takes indicator codes (`varcd`); it has no search. INE does
 publish every indicator as a dataset in the national open-data catalogue,
 [dados.gov.pt](https://dados.gov.pt), with the code in the resource URLs.
-{py:meth}`~ine.INEClient.procurar` searches that catalogue (INE's datasets
+{py:meth}`~ine.client.INEClient.procurar` searches that catalogue (INE's datasets
 only), so finding a code costs INE nothing:
 
 ```python
@@ -29,9 +29,9 @@ blocked.
 
 ## Metadata, then data
 
-Read an indicator's metadata with {py:meth}`~ine.INEClient.metadados`, list its
-time periods with {py:meth}`~ine.INEClient.periodos`, then download the series
-with {py:meth}`~ine.INEClient.obter`.
+Read an indicator's metadata with {py:meth}`~ine.client.INEClient.metadados`, list its
+time periods with {py:meth}`~ine.client.INEClient.periodos`, then download the series
+with {py:meth}`~ine.client.INEClient.obter`.
 
 ```python
 from ine import INEClient
@@ -90,9 +90,9 @@ returns an empty DataFrame.
 (`lang`); metadata read in another language is fetched again in the right one,
 since period labels are matched as text.
 
-Lower-level helpers are also exported: {py:meth}`~ine.INEClient.obter_bruto`
-(one raw request), {py:func}`~ine.parse_periodo` (INE period code or label to a
-date) and {py:func}`~ine.to_number` (text to number, accepting European
+Lower-level helpers are also exported: {py:meth}`~ine.client.INEClient.obter_bruto`
+(one raw request), {py:func}`~ine.periods.parse_periodo` (INE period code or label to a
+date) and {py:func}`~ine.parsing.to_number` (text to number, accepting European
 notation such as `1.234,5`).
 
 ## Tidy output
@@ -125,7 +125,7 @@ sorted by the dimension columns, then `date`.
 
 ## Incremental updates
 
-{py:meth}`~ine.INEClient.update_csv` keeps a CSV current: the first run writes
+{py:meth}`~ine.client.INEClient.update_csv` keeps a CSV current: the first run writes
 the whole series; later runs fetch it again, upsert on the row key (indicator,
 period code and dimension codes; in tidy shape the dimensions and `date`),
 overwrite values INE has revised, append new periods and keep older history. It
@@ -133,7 +133,7 @@ returns only the new or revised rows (empty, with the file untouched, when
 nothing changed or when the fetch returns no data, for example a window with no
 published period yet). A convention sign that INE adds to or removes from an
 unchanged value counts as a revision, and the file then shows the new sign.
-{py:meth}`~ine.INEClient.new_observations` is the file-free
+{py:meth}`~ine.client.INEClient.new_observations` is the file-free
 version: it takes a DataFrame or a CSV path and returns what is missing from it.
 
 ```python
@@ -181,7 +181,7 @@ not always declare it) and retries transient errors (429, 5xx) with exponential
 backoff. Every retry waits its turn too, and a numeric `Retry-After` up to 120 s
 is waited out in full (a longer one is not retried). It keeps no cache:
 incremental caching is the caller's job (see
-{py:meth}`~ine.INEClient.update_csv`).
+{py:meth}`~ine.client.INEClient.update_csv`).
 
 ## Logging
 

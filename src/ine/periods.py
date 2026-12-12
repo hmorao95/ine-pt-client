@@ -1,0 +1,210 @@
+"""Interpretação dos períodos do INE (códigos, rótulos e limites), sem pedidos HTTP.
+
+:func:`parse_periodo` converte um código ou rótulo de período numa data; os
+auxiliares ``_inicio_do_periodo`` e ``_fim_do_periodo`` convertem os limites
+``inicio`` e ``fim`` de :meth:`ine.client.INEClient.obter`.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+import pandas as pd
+
+from ine.parsing import sem_acentos
+
+if TYPE_CHECKING:
+    from datetime import date
+
+    from pandas.api.typing import NaTType
+
+_ORD_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")  # categ_ord: AAAAMMDD
+_CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
+_CODIGO_AAAAMM_RE = re.compile(r"(\d{4})(\d{2})(?!\d)")  # ex. S3A200501 -> 2005,01
+# Rótulo trimestral: '1.º Trimestre de 2020' (PT), '2nd Quarter 2026' ou
+# 'Q2 2026' (EN). O texto chega já sem acentos e em minúsculas.
+_TRIMESTRE_RE = re.compile(
+    r"(\d)\s*\.?\s*(?:º|o|st|nd|rd|th)?\s*(?:trimestre|quarter)|\bq([1-4])\b"  # codespell:ignore nd (sufixo de 2nd)
+)
+# Código trimestral do INE: S5A + ano + trimestre (ex. S5A20262, 2.º de 2026).
+_CODIGO_TRIMESTRE_RE = re.compile(r"^S5A(\d{4})([1-4])$")
+# Rótulo semestral: '1.º Semestre de 2024' (PT) ou '2nd Semester 2024' (EN).
+_SEMESTRE_RE = re.compile(r"(\d)\s*\.?\s*[a-z]{0,2}\s*semest(?:re|er)")
+# Rótulo de um intervalo de anos ('2014 / 2015', '2023/2024', '2023-2024'), como
+# o ano letivo: o mês de início só vem na categ_ord. Ver ``parse_periodo``.
+_INTERVALO_ANOS_RE = re.compile(r"^\s*(\d{4})\s*[/-]\s*(\d{4})\s*$")
+_ANO_RE = re.compile(r"(\d{4})")
+# Limite dado só ao ano, trimestre ou mês: AAAA, AAAA-Qn/AAAAQn (como no
+# pandas) ou AAAA-MM. Ver ``_fim_do_periodo``.
+_LIMITE_PERIODO_RE = re.compile(r"^\d{4}(?:-?[Qq][1-4]|-\d{1,2})?$")
+# Limite dado ao mês em seis algarismos (AAAAMM, ex. 200502), que o
+# ``pd.Timestamp`` leria como AAMMDD (2020-05-02). Ver ``_inicio_do_periodo``.
+_LIMITE_AAAAMM_RE = re.compile(r"^(\d{4})(\d{2})$")
+
+_MESES = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
+}
+# Os mesmos meses em inglês (rótulos com lang="EN", ex. 'June 2026').
+_MONTHS = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
+_TRIMESTRES_ANO = 4
+_SEMESTRES_ANO = 2
+_MESES_ANO = 12
+
+
+# Cascata de interpretações por ordem de prioridade: os vários retornos são o desenho.
+# ruff: ignore[complex-structure, too-many-return-statements, too-many-branches]
+def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaTType:
+    """Converte uma chave temporal do INE numa data (primeiro dia do período).
+
+    Usa primeiro ``categ_ord`` (AAAAMMDD), quando disponível, por ser inequívoco.
+    Caso contrário interpreta o código ou o rótulo, aceitando dados anuais,
+    semestrais, trimestrais (o código ``S5A20262`` e os rótulos
+    «2.º Trimestre de 2026», «2nd Quarter 2026» e «Q2 2026» dão 2026-04-01) e
+    mensais, com rótulos em português ou em inglês («June 2026»). Um intervalo de anos (``2014 / 2015``,
+    como o ano letivo) fica por interpretar (``pd.NaT``): sem a ``categ_ord``
+    (``20140901``) não se sabe em que mês começa.
+
+    Args:
+        chave: Código («S3A200501») ou rótulo («Janeiro de 2005») do período.
+        ordem: Valor ``categ_ord`` da metainformação (AAAAMMDD), se conhecido.
+
+    Returns:
+        pd.Timestamp: Data correspondente, ou ``pd.NaT`` se nada coincidir.
+    """
+    # 1) categ_ord é a fonte mais fiável: AAAAMMDD já traz ano, mês e dia.
+    if ordem:
+        m = _ORD_RE.match(str(ordem).strip())
+        if m:
+            ano_o, mes_o, dia_o = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            return pd.Timestamp(year=ano_o, month=max(mes_o, 1), day=max(dia_o, 1))
+
+    texto = str(chave)
+    # Um intervalo de anos não é AAAA-MM ('2023/20' dava o mês 20) nem o ano
+    # 2023 em janeiro: o mês de início é desconhecido, fica NaT.
+    if _INTERVALO_ANOS_RE.match(texto):
+        return pd.NaT
+    # Código trimestral (S5A20262): o 1.º dia do trimestre, não 1 de janeiro.
+    mq = _CODIGO_TRIMESTRE_RE.match(texto.strip())
+    if mq:
+        return pd.Timestamp(
+            year=int(mq.group(1)), month=(int(mq.group(2)) - 1) * 3 + 1, day=1
+        )
+    # 2) AAAA<sep>MM (ex. o '2019-03' em 'S7M2019-03').
+    m = _CODIGO_MES_RE.search(texto)
+    if m and 1 <= int(m.group(2)) <= _MESES_ANO:
+        return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
+
+    sa = sem_acentos(texto)
+    # 3) Rótulo trimestral (ex. '1.º Trimestre de 2020', '2nd Quarter 2026',
+    # 'Q2 2026').
+    mt = _TRIMESTRE_RE.search(sa)
+    ano = _ANO_RE.search(sa)
+    if mt and ano:
+        trimestre = int(mt.group(1) or mt.group(2))
+        if 1 <= trimestre <= _TRIMESTRES_ANO:
+            return pd.Timestamp(
+                year=int(ano.group(1)), month=(trimestre - 1) * 3 + 1, day=1
+            )
+    # Rótulo semestral (ex. '2.º Semestre de 2024'): janeiro ou julho.
+    ms = _SEMESTRE_RE.search(sa)
+    if ms and ano:
+        semestre = int(ms.group(1))
+        if 1 <= semestre <= _SEMESTRES_ANO:
+            return pd.Timestamp(
+                year=int(ano.group(1)), month=(semestre - 1) * 6 + 1, day=1
+            )
+    # 4) Rótulo mensal em português (ex. 'Maio de 2026') ou em inglês
+    # ('June 2026'); o português primeiro.
+    if ano:
+        for nome, mes in (*_MESES.items(), *_MONTHS.items()):
+            if nome in sa:
+                return pd.Timestamp(year=int(ano.group(1)), month=mes, day=1)
+    # 5) Código com AAAAMM colado (ex. o '200501' em 'S3A200501').
+    m6 = _CODIGO_AAAAMM_RE.search(texto)
+    if m6:
+        ano6, mes6 = int(m6.group(1)), int(m6.group(2))
+        if 1 <= mes6 <= _MESES_ANO:
+            return pd.Timestamp(year=ano6, month=mes6, day=1)
+    # 6) Só ano (dados anuais): primeiro dia do ano.
+    if ano:
+        return pd.Timestamp(year=int(ano.group(1)), month=1, day=1)
+    return pd.NaT
+
+
+def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
+    """Converte o limite ``inicio`` no primeiro dia do período que indica.
+
+    É ``pd.Timestamp(valor)``, exceto para um mês em seis algarismos
+    (``200502`` ou o inteiro que o Fire produz de ``--inicio 200502``), que o
+    pandas leria como AAMMDD: aqui conta como 2005-02-01. Um inteiro conta
+    como o seu texto, como em :func:`_fim_do_periodo`: ``2005`` (ex.
+    ``obter(inicio=2005)``) é 2005-01-01, não 2005 nanossegundos depois
+    de 1970.
+
+    Args:
+        valor: Limite de início: ano, trimestre, mês, dia ou ``date``.
+
+    Returns:
+        pd.Timestamp: O primeiro dia do período (à meia-noite).
+    """
+    texto = str(valor).strip()
+    m = _LIMITE_AAAAMM_RE.match(texto)
+    if m:
+        return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
+    if isinstance(valor, int):
+        # pd.Timestamp(2005) leria nanossegundos desde 1970.
+        return pd.Timestamp(texto)
+    return pd.Timestamp(valor)
+
+
+def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
+    """Converte o limite ``fim`` no último dia do período que indica (inclusive).
+
+    Um limite é um período e os dois extremos são inclusivos: ``fim`` dado ao
+    ano, trimestre ou mês cobre o período inteiro, até ao seu último dia
+    (``2005`` -> 2005-12-31, ``2005-Q2``/``2005Q2`` -> 2005-06-30,
+    ``2005-06``/``200506`` -> 2005-06-30). Um dia (ou ``date``) é esse dia,
+    como antes. Aceita também o inteiro que o Fire produz de ``--fim 2005``.
+    O ``inicio`` usa :func:`_inicio_do_periodo` (o primeiro dia do período).
+
+    Args:
+        valor: Limite final: ano, trimestre, mês, dia ou ``date``.
+
+    Returns:
+        pd.Timestamp: O último dia do período (à meia-noite, como as datas de
+            ``periodo``), ou ``pd.Timestamp(valor)`` para um dia.
+    """
+    texto = str(valor).strip()
+    m = _LIMITE_AAAAMM_RE.match(texto)
+    if m:
+        # AAAAMM é um mês, não AAMMDD.
+        texto = f"{m.group(1)}-{m.group(2)}"
+    if _LIMITE_PERIODO_RE.match(texto):
+        # Period("2005").end_time é 2005-12-31 23:59:59.999...: fica o dia.
+        return pd.Period(texto).end_time.normalize()
+    return pd.Timestamp(valor)

@@ -8,7 +8,7 @@ rendered here as they are.
 Client
 ------
 
-.. autoclass:: ine.INEClient
+.. autoclass:: ine.client.INEClient
    :members:
    :undoc-members:
    :show-inheritance:
@@ -16,26 +16,26 @@ Client
 Metadata
 --------
 
-.. autoclass:: ine.Metadados
+.. autoclass:: ine.models.Metadados
    :members:
    :undoc-members:
 
-.. autoclass:: ine.Dimensao
+.. autoclass:: ine.models.Dimensao
    :members:
    :undoc-members:
 
-.. autoclass:: ine.Categoria
+.. autoclass:: ine.models.Categoria
    :members:
    :undoc-members:
 
 Helpers
 -------
 
-.. autofunction:: ine.parse_periodo
+.. autofunction:: ine.periods.parse_periodo
 
-.. autofunction:: ine.to_number
+.. autofunction:: ine.parsing.to_number
 
-.. autofunction:: ine.sem_acentos
+.. autofunction:: ine.parsing.sem_acentos
 
 Constants
 ---------
@@ -50,7 +50,7 @@ Constants
 
 .. data:: ine.DEFAULT_LANG
 
-   Default response language of :class:`ine.INEClient` (``"PT"``; ``"EN"``
+   Default response language of :class:`ine.client.INEClient` (``"PT"``; ``"EN"``
    also works).
 
 .. data:: ine.LIMITE_INE
@@ -70,4 +70,6 @@ Constants
 Command line
 ------------
 
-.. autofunction:: ine.main
+.. autofunction:: ine.cli.cli
+
+The console script ``ine`` runs it; it is also exported as ``ine.main``.

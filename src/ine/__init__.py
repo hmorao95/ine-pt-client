@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ine.cli import main
+# `main` continua a ser o nome exportado (``from ine import main``); a função
+# chama-se agora `cli`, o alvo do comando ``ine``.
+from ine.cli import cli as main
 
 # Reexporta a superfície pública, para que se possa fazer
 # `from ine import INEClient` sem ir aos submódulos.
@@ -13,14 +15,11 @@ from ine.client import (
     LIMITE_CATALOGO,
     LIMITE_INE,
     META_URL,
-    Categoria,
-    Dimensao,
     INEClient,
-    Metadados,
-    parse_periodo,
-    sem_acentos,
-    to_number,
 )
+from ine.models import Categoria, Dimensao, Metadados
+from ine.parsing import sem_acentos, to_number
+from ine.periods import parse_periodo
 
 # Manter em sincronia com [project.version] no pyproject.toml e CITATION.cff.
 __version__ = "0.6.0"

@@ -21,10 +21,24 @@ way; the README is in English.
 
 Layout:
 
-- `src/ine/`: the package. `client.py` is the whole client (`INEClient`, the
-  metadata dataclasses and helpers); `cli.py` is the Fire CLI (`_Cli`, `main`);
-  `__init__.py` re-exports the public API; `__main__.py` enables `python -m ine`.
-- `tests/`: network-mocked pytest suite, plus one test marked `live`.
+- `src/ine/`: the package, in the standard wrapper layout:
+  - `client.py`: the client (`INEClient`) with its request helpers and
+    constants; the only module that makes HTTP requests;
+  - `models.py`: the metadata dataclasses (`Metadados`, `Dimensao`, `Categoria`);
+  - `periods.py`: period parsing (`parse_periodo`) and the `inicio`/`fim` bounds;
+  - `parsing.py`: text and number helpers (`sem_acentos`, `to_number`);
+  - `tidy.py`: the common tidy shape and the polars conversion;
+  - `incremental.py`: the helpers behind `new_observations` and `update_csv`;
+  - `cli.py`: the Fire CLI (`_Cli`, `cli`); the console script targets
+    `ine.cli:cli`, and `cli` is also exported as `ine.main`;
+  - `__init__.py` re-exports the public API and defines `__version__`;
+    `__main__.py` enables `python -m ine`.
+
+  There is no `exceptions.py`: the package raises `ValueError` and the
+  `requests` exceptions, and defines no exception classes of its own.
+- `tests/`: network-mocked pytest suite, one `test_<module>.py` per module
+  (plus `test_logging.py` for logging across the client and the CLI), and
+  `test_live.py`, one test marked `live`.
 - `examples/`: runnable scripts (not part of the package).
 - `docs/`: the Sphinx documentation site (MyST Markdown pages in English, an
   autodoc API reference that renders the Portuguese docstrings as they are).
@@ -118,7 +132,7 @@ Portuguese words that codespell mistakes for English typos go in
   in the real `pindica` / `pindicaMeta` format) by replacing `INEClient._get`
   (see `_ligar`, and the `fake` fixture in `tests/test_cli.py`).
 - CLI tests drive fire directly: `fire.Fire(_Cli(), command=[...])` or
-  `main([...])`.
+  `cli([...])`.
 - Add tests for every new behavior; keep coverage healthy.
 
 ## Dependencies

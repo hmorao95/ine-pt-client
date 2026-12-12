@@ -11,22 +11,22 @@ varcd
 
 metadata
   What `pindicaMeta.jsp` describes about an indicator: name, frequency, unit,
-  dimensions and their categories. Read into {py:class}`~ine.Metadados` by
-  {py:meth}`~ine.INEClient.metadados`.
+  dimensions and their categories. Read into {py:class}`~ine.models.Metadados` by
+  {py:meth}`~ine.client.INEClient.metadados`.
 
 dimension
-  A classification axis of an indicator ({py:class}`~ine.Dimensao`), numbered
+  A classification axis of an indicator ({py:class}`~ine.models.Dimensao`), numbered
   from 1. Dimension 1 is always time; the others (geography, CAE division, ...)
   are filtered on the server through `dims`.
 
 category
-  One value of a dimension ({py:class}`~ine.Categoria`), with a code and a
+  One value of a dimension ({py:class}`~ine.models.Categoria`), with a code and a
   label. For dimension 1, a category is a period.
 
 period
   A time category. Its code (`periodo_cod`, e.g. `S3A201501`) and label (e.g.
   `Janeiro de 2015`) are parsed to the period start date (`periodo`, or `date`
-  in the tidy shape) by {py:func}`~ine.parse_periodo`, preferring the
+  in the tidy shape) by {py:func}`~ine.periods.parse_periodo`, preferring the
   metadata's `categ_ord` (`AAAAMMDD`).
 
 batch

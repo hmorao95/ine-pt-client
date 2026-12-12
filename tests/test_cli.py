@@ -2,7 +2,7 @@
 
 A CLI cria o seu próprio cliente, por isso a API simulada liga-se ao nível da
 classe ``INEClient`` e as pausas entre pedidos anulam-se. Os subcomandos correm
-pelo Fire, através de ``main([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
+pelo Fire, através de ``cli([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from fire import decorators
 
 import ine
 from ine import INEClient
-from ine.__main__ import main as main_antigo
 from ine.cli import (
     _COMANDOS,
     _PARAMETROS_CODIGO,
@@ -29,9 +28,10 @@ from ine.cli import (
     _manter_codigos_em_texto,
     _normalizar_dims,
     _saidas_utf8,
-    main,
+    cli,
 )
 from tests.test_client import FakeAPI, FakeAPIErros
+from tests.test_tidy import COLUNAS_TIDY
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -49,7 +49,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
 
 def test_cli_metadados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
     """Forma antiga sem --dados: mostra só a metainformação e não pede dados."""
-    main(["0011889"])
+    cli(["0011889"])
     out = capsys.readouterr().out
     assert "varcd: 0011889" in out
     assert "periodicidade: Mensal" in out
@@ -60,7 +60,7 @@ def test_cli_metadados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> Non
 
 def test_cli_dados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
     """Forma antiga com --dados e --inicio: mostra a amostra já recortada."""
-    main(["0011889", "--dados", "--inicio", "2005-02-01"])
+    cli(["0011889", "--dados", "--inicio", "2005-02-01"])
     out = capsys.readouterr().out
     # 2 períodos (fev. e mar.) x 2 setores, num único pedido de dados.
     assert "4 observações" in out
@@ -69,37 +69,36 @@ def test_cli_dados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
     assert len(fake.chamadas) == 1
 
 
-def test_main_antigo_continua_importavel() -> None:
-    """``ine.__main__.main`` e ``ine.main`` são a mesma função da CLI."""
-    assert main_antigo is main
-    assert ine.main is main
+def test_main_continua_exportado() -> None:
+    """``ine.main`` continua a ser a função da CLI, ``ine.cli.cli``."""
+    assert ine.main is cli
 
 
 def test_subcomandos(fake: FakeAPI) -> None:
     """metadados, titulo, periodos e inspecionar devolvem o texto esperado."""
-    cli = _Cli()
-    assert "varcd: 0011889" in fire.Fire(cli, command=["metadados", "0011889"])
-    titulo = fire.Fire(cli, command=["titulo", "0011889"])
+    app = _Cli()
+    assert "varcd: 0011889" in fire.Fire(app, command=["metadados", "0011889"])
+    titulo = fire.Fire(app, command=["titulo", "0011889"])
     assert titulo == "Índice de produção industrial"
-    periodos = fire.Fire(cli, command=["periodos", "0011889"])
+    periodos = fire.Fire(app, command=["periodos", "0011889"])
     # Ordem cronológica, com a data vinda de categ_ord.
     assert periodos.index("S3A200501") < periodos.index("S3A200503")
     assert "2005-02-01" in periodos
-    texto = fire.Fire(cli, command=["inspecionar", "0011889", "--dados"])
+    texto = fire.Fire(app, command=["inspecionar", "0011889", "--dados"])
     assert "6 observações" in texto
 
 
 def test_cli_procurar(fake: FakeAPI) -> None:
     """O subcomando procurar mostra códigos e nomes, ou diz que não houve resultados."""
-    cli = _Cli()
+    app = _Cli()
     texto = fire.Fire(
-        cli, command=["procurar", "preços na produção", "--max_resultados", "5"]
+        app, command=["procurar", "preços na produção", "--max_resultados", "5"]
     )
     assert "0011991" in texto
     assert "0011988" in texto
     assert "S3A202609" in texto
     assert fake.chamadas == []  # nenhum pedido à API de dados do INE
-    assert fire.Fire(cli, command=["procurar", "nada"]) == "Sem resultados para 'nada'."
+    assert fire.Fire(app, command=["procurar", "nada"]) == "Sem resultados para 'nada'."
     # A forma antiga (``ine VARCD``) não engole o novo subcomando.
     assert "procurar" in _COMANDOS
 
@@ -109,21 +108,21 @@ def test_obter_filtra_e_escreve(
 ) -> None:
     """O subcomando obter filtra por dimensão, mostra a tabela e escreve CSV/JSON em outputs/."""
     monkeypatch.chdir(tmp_path)
-    cli = _Cli()
+    app = _Cli()
     texto = fire.Fire(
-        cli, command=["obter", "0011889", "--dims", "{3: [17]}", "--fim", "2005-01-31"]
+        app, command=["obter", "0011889", "--dims", "{3: [17]}", "--fim", "2005-01-31"]
     )
     assert "Pasta, papel e cartão" in texto
     assert "Produtos químicos" not in texto
     assert fake.chamadas[-1]["Dim3"] == "17"
 
-    estado = fire.Fire(cli, command=["obter", "0011889", "--out", "ipi.csv"])
+    estado = fire.Fire(app, command=["obter", "0011889", "--out", "ipi.csv"])
     assert estado.startswith("Escritas 6 linhas")
     assert len(pd.read_csv(tmp_path / "outputs" / "ipi.csv")) == 6
 
     destino = tmp_path / "sub" / "ipi.json"
     destino.parent.mkdir()
-    fire.Fire(cli, command=["obter", "0011889", "--out", str(destino)])
+    fire.Fire(app, command=["obter", "0011889", "--out", str(destino)])
     assert destino.exists()
 
 
@@ -157,7 +156,7 @@ def test_dims_invalido_sai_com_erro(
 ) -> None:
     """Um --dims que não é um dicionário dá ``Erro: ...`` e código 1, sem traceback."""
     with pytest.raises(SystemExit) as exc:
-        main(["obter", "0011889", "--dims", dims])
+        cli(["obter", "0011889", "--dims", dims])
     assert exc.value.code == 1
     err = capsys.readouterr().err
     assert "Erro: --dims deve ser um dicionário" in err
@@ -227,7 +226,7 @@ def test_cli_mantem_varcd_em_texto(varcd: str, pedidos: list[dict[str, Any]]) ->
 
 def test_main_mantem_codigos(pedidos: list[dict[str, Any]]) -> None:
     """O ponto de entrada aplica o tratamento dos códigos por si."""
-    main(["--log-level", "warning", "obter", "0011889", "--dims", "{3: [01, 02]}"])
+    cli(["--log-level", "warning", "obter", "0011889", "--dims", "{3: [01, 02]}"])
     assert pedidos[-1]["dims"] == {3: ["01", "02"]}
 
 
@@ -280,7 +279,7 @@ def test_erros_esperados_saem_com_codigo_1(
     """Uma extensão inválida ou uma falha HTTP dão uma linha e código de saída 1."""
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as exc:
-        main(["obter", "0011889", "--out", "x.txt"])
+        cli(["obter", "0011889", "--out", "x.txt"])
     assert exc.value.code == 1
     assert "extensão não suportada" in capsys.readouterr().err
 
@@ -290,7 +289,7 @@ def test_erros_esperados_saem_com_codigo_1(
 
     monkeypatch.setattr(INEClient, "_get", falha)
     with pytest.raises(SystemExit):
-        main(["titulo", "0011889"])
+        cli(["titulo", "0011889"])
     assert "503 Server Error" in capsys.readouterr().err
 
 
@@ -321,7 +320,7 @@ def test_resposta_de_erro_do_ine_sai_com_codigo_1(
         ["obter", "0011889", "--dims", '{3: ["99"]}', "--inicio", "2005-01"],
     ):
         with pytest.raises(SystemExit) as exc:
-            main(comando)
+            cli(comando)
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert "Erro: o INE recusou o pedido" in err
@@ -375,3 +374,41 @@ def test_saidas_utf8_em_ficheiros_e_pipes(
         assert consola.encoding == "cp1252"
         assert teimoso.encoding == "cp1252"
     assert (tmp_path / "out.txt").read_text("utf-8") == "CO\u2082 \u2265 1"
+
+
+def test_cli_tidy_parquet_e_update_csv(
+    fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--tidy, to-parquet, update-csv e obter --out .parquet pela CLI."""
+    monkeypatch.chdir(tmp_path)
+    app = _Cli()
+    texto = fire.Fire(app, command=["obter", "0011889", "--tidy"])
+    assert "unit" in texto
+    assert "periodo_label" not in texto
+
+    estado = fire.Fire(app, command=["to-parquet", "x.parquet", "0011889", "--tidy"])
+    assert "x.parquet" in estado
+    lido = pd.read_parquet(tmp_path / "outputs" / "x.parquet")
+    assert list(lido.columns) == COLUNAS_TIDY
+
+    fire.Fire(app, command=["obter", "0011889", "--out", "y.parquet"])
+    assert len(pd.read_parquet(tmp_path / "outputs" / "y.parquet")) == 6
+
+    estado = fire.Fire(
+        app, command=["update-csv", "u.csv", "0011889", "--dims", "{3: [17]}"]
+    )
+    assert estado.startswith("3 linhas novas/revistas")
+    fire.Fire(app, command=["update_csv", "t.csv", "0011889", "--tidy"])
+    assert list(pd.read_csv(tmp_path / "outputs" / "t.csv").columns) == COLUNAS_TIDY
+
+
+def test_main_reconhece_comandos_novos(
+    fake: FakeAPI,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """cli() não confunde os comandos novos com a forma antiga ``ine VARCD``."""
+    monkeypatch.chdir(tmp_path)
+    cli(["update-csv", "m.csv", "0011889"])
+    assert "6 linhas novas/revistas" in capsys.readouterr().out

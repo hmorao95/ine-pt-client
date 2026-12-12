@@ -15,7 +15,7 @@ import fire
 import pytest
 
 from ine import META_URL, INEClient
-from ine.cli import _CLI_HANDLER_FLAG, _Cli, _configure_logging, main
+from ine.cli import _CLI_HANDLER_FLAG, _Cli, _configure_logging, cli
 from tests.test_client import FakeAPI, _ligar, _meta_json
 
 if TYPE_CHECKING:
@@ -164,7 +164,7 @@ def test_cli_mostra_info_por_omissao(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Por omissão (INFO, como antes) o resumo aparece em stderr, não em stdout."""
-    main(["obter", "0011889"])
+    cli(["obter", "0011889"])
     capturado = capsys.readouterr()
     assert "obtidas 6 linhas" in capturado.err
     assert "vários períodos por pedido: sim" in capturado.err
@@ -176,7 +176,7 @@ def test_cli_log_level_warning_cala_a_consola(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--log-level warning`` cala as linhas INFO."""
-    main(["obter", "0011889", "--log-level", "warning"])
+    cli(["obter", "0011889", "--log-level", "warning"])
     assert "obtidas" not in capsys.readouterr().err
 
 
@@ -198,7 +198,7 @@ def test_cli_forma_antiga_aceita_log_level(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A forma antiga ``ine VARCD ...`` também aceita as opções de registo."""
-    main(["0011889", "--log-level", "error"])
+    cli(["0011889", "--log-level", "error"])
     assert "varcd: 0011889" in capsys.readouterr().out
     assert logging.getLogger("ine").level == logging.ERROR
 
@@ -207,7 +207,7 @@ def test_cli_log_file_recebe_debug(fake: FakeAPI, tmp_path: Path) -> None:
     """``--log-file`` acumula o registo completo, incluindo a escrita do ficheiro."""
     ficheiro = tmp_path / "ine.log"
     saida = tmp_path / "ipi.csv"
-    main(["obter", "0011889", "--out", str(saida), "--log-file", str(ficheiro)])
+    cli(["obter", "0011889", "--out", str(saida), "--log-file", str(ficheiro)])
     texto = ficheiro.read_text(encoding="utf-8")
     assert "ine - INFO - varcd=0011889: obtidas 6 linhas" in texto
     assert f"ine - DEBUG - Escritas 6 linhas em {saida}" in texto
@@ -218,7 +218,7 @@ def test_cli_log_file_sem_pasta_vai_para_outputs(
 ) -> None:
     """Um nome de ficheiro de registo sem pasta é escrito em ``outputs/``."""
     monkeypatch.chdir(tmp_path)
-    main(["titulo", "0011889", "--log-file", "ine.log"])
+    cli(["titulo", "0011889", "--log-file", "ine.log"])
     assert (tmp_path / "outputs" / "ine.log").exists()
 
 
@@ -229,7 +229,7 @@ def test_main_escreve_traceback_no_log_file(
     ficheiro = tmp_path / "ine.log"
     destino = str(tmp_path / "x.txt")
     with pytest.raises(SystemExit):
-        main(["obter", "0011889", "--out", destino, "--log-file", str(ficheiro)])
+        cli(["obter", "0011889", "--out", destino, "--log-file", str(ficheiro)])
     assert "Erro: extensão não suportada" in capsys.readouterr().err
     texto = ficheiro.read_text(encoding="utf-8")
     assert "Comando falhou" in texto
@@ -239,7 +239,7 @@ def test_main_escreve_traceback_no_log_file(
 def test_main_rejeita_nivel_desconhecido(capsys: pytest.CaptureFixture[str]) -> None:
     """Um ``--log-level`` inválido dá uma linha de erro e código de saída 1."""
     with pytest.raises(SystemExit) as exc:
-        main(["titulo", "0011889", "--log-level", "alto"])
+        cli(["titulo", "0011889", "--log-level", "alto"])
     assert exc.value.code == 1
     assert "log_level tem de ser um de" in capsys.readouterr().err
 
