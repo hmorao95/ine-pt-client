@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Requires wrapkit 0.5 (was 0.4.0 or later), which carries wrapkit 0.4.1's
+  security fixes. A secret logged by a child logger reached the console and
+  `--log-file` unmasked. An unexpected CLI error printed its traceback, with
+  any secret in a URL, in clear; it is now masked and exits 1. (This package
+  writes no Excel files, so wrapkit's Excel fix does not apply here.)
 - The CI and docs workflows pin their actions to commits instead of tags
   (`actions/checkout` v7.0.1, `astral-sh/setup-uv` v10.4.2,
   `actions/upload-artifact` v7.0.2), as the publish workflow already did; a
