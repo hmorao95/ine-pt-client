@@ -47,7 +47,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-from PyPI (`wrapkit>=0.5,<0.6` in `pyproject.toml`): CLI logging and the `main()` runner
+from PyPI (`wrapkit>=0.6,<0.7` in `pyproject.toml`): CLI logging and the `main()` runner
 (given the Portuguese `Erro` / `Comando falhou` texts), Fire's code parsing,
 the tidy shape, polars conversion and Parquet writing. Fix shared bugs there,
 release it to PyPI, then raise the bound
