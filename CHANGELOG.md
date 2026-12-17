@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`).
 - Code moved to the standard wrapper layout (`cli.py`, `client.py`,
   `models.py`, `periods.py`, `parsing.py`, `tidy.py`, `incremental.py`): the
