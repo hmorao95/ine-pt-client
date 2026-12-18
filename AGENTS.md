@@ -48,11 +48,12 @@ Layout:
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 from PyPI (`wrapkit>=0.8,<0.9` in `pyproject.toml`): CLI logging and the `main()` runner
-(given the Portuguese `Erro` / `Comando falhou` texts), Fire's code parsing,
-the tidy shape, polars conversion and Parquet writing. Fix shared bugs there,
-release it to PyPI, then raise the bound
-here. The HTTP session, the end-of-period rule
-(`fim` is the last day, inclusive) and the incremental helpers stay here.
+(given the Portuguese `Erro` / `Comando falhou` texts), the HTTP client base
+class (`wrapkit.client.BaseClient`: the session, User-Agent, timeouts,
+retries and throttle), Fire's code parsing, the tidy shape, polars
+conversion and Parquet writing. Fix shared bugs there, release it to PyPI,
+then raise the bound here. The end-of-period rule (`fim` is the last day,
+inclusive) and the incremental helpers stay here.
 
 ## Setup
 
@@ -121,15 +122,26 @@ versions in `uv.lock` if it moved them past those.
   everything. `from __future__ import annotations` is on.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
   `EM`). A malformed API response is a `ValueError` (documented and tested).
-- **HTTP**: every request goes through the single `INEClient._get` choke point,
-  which forces UTF-8 and calls wrapkit's `get_with_retries` (429/5xx, exponential
-  backoff, `Retry-After` honoured) with one wrapkit `Throttle` per host:
-  `LIMITE_INE` (15 req/s, INE's published minimum) and `LIMITE_CATALOGO`
-  (1 req/s, no published limit), keyed by host so clients share the budget.
-  `intervalo_min` may only slow INE down. The catalogue search (`procurar`,
-  dados.gov.pt) goes through it too. Tests reset the shared throttle state
-  (`tests/conftest.py`).
-  Tests replace that method; never hit the network in the default test run.
+- **HTTP**: `INEClient` subclasses wrapkit's `BaseClient`, which owns the
+  session (an assignable `session`; a caller's session keeps its own
+  User-Agent, `force_user_agent` is off), the User-Agent, the timeouts, the
+  retries and the throttle, and forces UTF-8 (`response_encoding`). Every
+  request goes through the single `INEClient._get` choke point, which calls
+  `BaseClient._send` with the public, assignable `retry` policy (429/5xx,
+  exponential backoff from `backoff`, `tentativas` retries, `Retry-After`
+  honoured; built by the `_retry_policy` hook), logs the Portuguese
+  `HTTP <estado> de <endpoint> em <s>` line and only then raises the HTTP
+  error (so the `_check` hook does nothing). The `timeout` property takes a
+  `(ligação, leitura)` pair or one number and splits it into
+  `connect_timeout` and `timeout`. One throttle per host: `LIMITE_INE`
+  (15 req/s, INE's published minimum; the base class's own throttle, key
+  `www.ine.pt`) and `LIMITE_CATALOGO` (1 req/s, no published limit), keyed
+  by host so clients share the budget; the `_throttle_for` hook picks one by
+  URL (`_limitador`). `intervalo_min` may only slow INE down. The catalogue
+  search (`procurar`, dados.gov.pt) goes through it too. Tests reset the
+  shared throttle state (`tests/conftest.py`, with `wrapkit.testing`'s
+  `wrapkit_fresh_throttles`).
+  Tests replace `_get`; never hit the network in the default test run.
 - **Statelessness**: the client keeps no cache; incremental caching is the
   caller's job.
 - **Line length**: formatter targets 88; `E501` allows up to 150.

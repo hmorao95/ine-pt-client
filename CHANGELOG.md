@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
+- `INEClient` is built on wrapkit's `BaseClient`, which now provides the
+  session handling (`close`, `with`), the User-Agent, the timeouts, the
+  retries and the throttles. The constructor and its defaults, methods,
+  return values, exceptions and their messages, log lines (the Portuguese
+  ones included), the rate limits and the CLI are unchanged; `session`,
+  `retry` and `timeout` can still be assigned. Small differences:
+  - reading `client.timeout` gives the read timeout (`120`), and the new
+    `client.connect_timeout` the connect one (`20`); assigning a
+    `(connect, read)` pair or one number works as before;
+  - requests carry a User-Agent naming `ine-pt-client` and its version
+    instead of `requests`' default one; a session with a User-Agent of its
+    own keeps it;
+  - `repr(client)` shows the language and the timeouts
+    (`INEClient(lang='PT', timeout=120, connect_timeout=20)`), and the
+    client gains `user_agent` and `retries` attributes;
+  - a transport error (`requests.ConnectionError`, ...) is re-raised as the
+    same type without the original chained to it.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`).
 - Code moved to the standard wrapper layout (`cli.py`, `client.py`,

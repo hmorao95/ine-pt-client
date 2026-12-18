@@ -8,7 +8,7 @@ pela API simulada de ``tests.test_client``, e os ficheiros de registo vão para
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import colorlog
 import fire
@@ -38,6 +38,8 @@ class _RespostaFalsa:
 
 class _SessaoFalsa:
     """Substituto mínimo de :class:`requests.Session` que serve a metainformação."""
+
+    headers: ClassVar[dict[str, str]] = {}
 
     @staticmethod
     def get(url: str, **_kwargs: Any) -> _RespostaFalsa:

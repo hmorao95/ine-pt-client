@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pytest
 import requests
-from wrapkit.http import RateLimitError
+from wrapkit.http import RateLimitError, RetryPolicy
 
 from ine import (
     BASE_URL,
@@ -691,16 +691,25 @@ class _Sessao:
     def __init__(self, respostas: list[_Resposta] | None = None) -> None:
         """Começa sem pedidos; serve ``respostas`` por ordem, depois 200."""
         self.registo: list[tuple[str, dict[str, Any], object]] = []
+        self.cabecalhos: list[dict[str, str] | None] = []
         self.respostas = list(respostas or [])
+        self.headers: dict[str, str] = {}
 
     @property
     def pedidos(self) -> int:
         """Número de pedidos feitos."""
         return len(self.registo)
 
-    def get(self, url: str, params: dict[str, Any], timeout: object) -> _Resposta:
+    def get(
+        self,
+        url: str,
+        params: dict[str, Any],
+        timeout: object,
+        headers: dict[str, str] | None = None,
+    ) -> _Resposta:
         """Regista o pedido e devolve a próxima resposta."""
         self.registo.append((url, params, timeout))
+        self.cabecalhos.append(headers)
         return self.respostas.pop(0) if self.respostas else _Resposta()
 
 
@@ -861,6 +870,58 @@ def test_erro_persistente_falha(monkeypatch: pytest.MonkeyPatch) -> None:
         _cliente(sessao, tentativas=2, backoff=1.0)._get(META_URL, {"varcd": "1"})
     assert sessao.pedidos == 3
     assert relogio.dormidas == pytest.approx([1.0, 2.0])
+
+
+def test_tempos_de_espera() -> None:
+    """O par (ligação, leitura) chega ao requests; pode trocar-se depois."""
+    sessao = _Sessao()
+    cliente = _cliente(sessao)
+    assert (cliente.connect_timeout, cliente.timeout) == (20, 120)
+    cliente._get(META_URL, {"varcd": "1"})
+    cliente.timeout = (5, 30)
+    assert (cliente.connect_timeout, cliente.timeout) == (5, 30)
+    cliente._get(META_URL, {"varcd": "1"})
+    cliente.timeout = 60
+    assert (cliente.connect_timeout, cliente.timeout) == (None, 60)
+    cliente._get(META_URL, {"varcd": "1"})
+    assert [r[2] for r in sessao.registo] == [(20, 120), (5, 30), 60]
+
+
+def test_retry_pode_ser_substituido(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As regras de ``retry`` valem para os pedidos seguintes."""
+    _Relogio(monkeypatch)
+    cliente = _cliente(_Sessao(), tentativas=3, backoff=0.5)
+    assert cliente.retry.max_retries == 3
+    assert cliente.retry.backoff == pytest.approx(0.5)
+    assert cliente.retry.statuses == frozenset({429, 500, 502, 503, 504})
+    sessao = _Sessao([_Resposta(503), _Resposta(503)])
+    cliente.session = sessao  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+    cliente.retry = RetryPolicy(max_retries=0)
+    with pytest.raises(requests.HTTPError, match="503"):
+        cliente._get(META_URL, {"varcd": "1"})
+    assert sessao.pedidos == 1
+
+
+def test_user_agent_do_pacote() -> None:
+    """Uma sessão sem User-Agent próprio envia o do pacote."""
+    sessao = _Sessao()
+    cliente = _cliente(sessao)
+    cliente._get(META_URL, {"varcd": "1"})
+    assert sessao.cabecalhos == [{"User-Agent": cliente.user_agent}]
+    assert "ine-pt-client/" in cliente.user_agent
+
+
+def test_sessao_com_user_agent_proprio_mantem_o() -> None:
+    """Uma sessão com User-Agent próprio fica com ele (force_user_agent desligado)."""
+    sessao = _Sessao()
+    sessao.headers["User-Agent"] = "a-minha-app/1.0"
+    _cliente(sessao)._get(META_URL, {"varcd": "1"})
+    assert sessao.cabecalhos == [None]
+
+
+def test_repr() -> None:
+    """``repr`` mostra o idioma e os tempos de espera."""
+    assert repr(INEClient()) == "INEClient(lang='PT', timeout=120, connect_timeout=20)"
 
 
 # --------------------------------------------------------------------------- #

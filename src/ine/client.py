@@ -38,16 +38,17 @@ quem o usa (ver ``ine_eii.py``).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload, override
 from urllib.parse import urlsplit
 
 import pandas as pd
-import requests
-from wrapkit.http import RateLimit, RetryPolicy, Throttle, get_with_retries
+from wrapkit.client import BaseClient
+from wrapkit.http import RateLimit, RetryPolicy, Throttle
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
 
@@ -69,6 +70,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     import polars as pl
+    import requests
 
 # Logger do pacote. Como biblioteca, só emite registos; o NullHandler mantém-nos
 # silenciosos até uma aplicação (ou a CLI, ver ``ine.cli._configure_logging``)
@@ -135,11 +137,13 @@ def _blocos[T](seq: Sequence[T], n: int) -> Iterator[list[T]]:
 # --------------------------------------------------------------------------- #
 
 
-class INEClient:
+class INEClient(BaseClient):
     """Cliente HTTP para a API JSON de indicadores do INE.
 
     Reutilizável entre indicadores e projetos. Não guarda cache; mantém apenas
-    uma sessão HTTP com retentativas.
+    uma sessão HTTP com retentativas. A sessão, o User-Agent, os tempos de
+    espera, as retentativas e os limitadores vêm de
+    :class:`wrapkit.client.BaseClient`.
 
     Args:
         lang: Idioma das respostas ('PT' ou 'EN').
@@ -160,10 +164,25 @@ class INEClient:
             ou ``intervalo_min`` se for maior. Todos os clientes do mesmo
             processo partilham o orçamento de cada servidor.
 
+    Attributes:
+        retry: As regras de retentativa de cada pedido; pode ser substituído.
+
     Raises:
         RateLimitError: Se ``intervalo_min`` pedir mais pedidos por segundo do
             que o limite do INE permite.
     """
+
+    distribution = "ine-pt-client"
+    project_url = "https://github.com/hmorao95/ine-pt-client"
+    default_timeout = 120.0
+    # O limite do INE, com o servidor como chave: todos os clientes do processo
+    # partilham o mesmo orçamento. O catálogo tem o seu (ver _limitador).
+    rate_limit = LIMITE_INE
+    throttle_key = "www.ine.pt"
+    # Retenta 429 e 5xx com espera exponencial; cada tentativa passa pelo
+    # limitador e um Retry-After do servidor é cumprido por inteiro.
+    retry_policy = RetryPolicy(statuses=frozenset({429, 500, 502, 503, 504}))
+    logger = logger
 
     # Parâmetros HTTP independentes, todos com valor por omissão.
     # ruff: ignore[too-many-arguments, too-many-positional-arguments]
@@ -182,27 +201,25 @@ class INEClient:
     ) -> None:
         """Guarda a configuração e cria (ou reutiliza) a sessão HTTP."""
         self.lang = lang
-        self.timeout = timeout
         self.pausa = pausa
         self.pausa_lento = pausa_lento
         self.tam_bloco = tam_bloco
         self.intervalo_min = intervalo_min
-        self.session = session or requests.Session()
-        # Retenta 429 e 5xx com espera exponencial; cada tentativa passa pelo
-        # limitador e um Retry-After do servidor é cumprido por inteiro.
-        self.retry = RetryPolicy(
-            max_retries=tentativas,
-            statuses=frozenset({429, 500, 502, 503, 504}),
-            backoff=backoff,
-        )
-        # Um limitador por servidor, com o servidor como chave: todos os clientes
-        # do processo partilham o mesmo orçamento. Um intervalo mais rápido do
-        # que o limite levanta RateLimitError aqui.
+        # Lidos por _retry_policy enquanto a classe base se configura.
+        self._tentativas = tentativas
+        self._backoff = backoff
+        # Um intervalo mais rápido do que o limite levanta RateLimitError aqui.
         por_segundo = 1.0 / intervalo_min if intervalo_min else None
+        ligacao, leitura = timeout if isinstance(timeout, tuple) else (None, timeout)
+        super().__init__(
+            timeout=leitura,
+            connect_timeout=ligacao,
+            session=session,
+            requests_per_second=por_segundo,
+        )
+        self.retry: RetryPolicy = self._policy
         self._limitadores = {
-            "www.ine.pt": Throttle(
-                por_segundo, logger, limit=LIMITE_INE, key="www.ine.pt"
-            ),
+            "www.ine.pt": self._throttle,
             # O catálogo só herda o intervalo_min quando este é mais lento.
             "dados.gov.pt": Throttle(
                 por_segundo if por_segundo and por_segundo < 1 else None,
@@ -213,6 +230,77 @@ class INEClient:
         }
         # Modo de pedido detetado no primeiro bloco de cada série (ver _pedir_blocos).
         self._modo_multi: bool | None = None
+
+    @property
+    def timeout(self) -> float:
+        """Segundos de espera pela resposta (leitura).
+
+        A ligação tem :attr:`connect_timeout`. Pode atribuir-se um par
+        (ligação, leitura), que passa a valer para os dois, ou um número,
+        que vale para ambos (e deixa ``connect_timeout`` a ``None``).
+
+        Returns:
+            float: O tempo de leitura.
+        """
+        return self._leitura
+
+    @timeout.setter
+    def timeout(self, valor: float | tuple[float, float]) -> None:
+        """Muda os tempos de espera dos pedidos seguintes.
+
+        Args:
+            valor: Um par (ligação, leitura) ou um número para ambos.
+        """
+        if isinstance(valor, tuple):
+            self.connect_timeout, self._leitura = valor
+        else:
+            self.connect_timeout, self._leitura = None, valor
+
+    @override
+    def _retry_policy(self) -> RetryPolicy:
+        """Devolve as regras de retentativa com ``tentativas`` e ``backoff``.
+
+        Returns:
+            RetryPolicy: :attr:`retry_policy` com o número de retentativas e
+            a primeira espera deste cliente.
+        """
+        return dataclasses.replace(
+            self.retry_policy, max_retries=self._tentativas, backoff=self._backoff
+        )
+
+    @override
+    def _repr_fields(self) -> dict[str, object]:
+        """Devolve o que ``repr`` mostra: o idioma e os tempos de espera.
+
+        Returns:
+            dict[str, object]: ``lang``, ``timeout`` e ``connect_timeout``.
+        """
+        return {"lang": self.lang, **super()._repr_fields()}
+
+    @override
+    def _throttle_for(self, path_or_url: str) -> Throttle:
+        """Devolve o limitador do servidor do pedido (ver :meth:`_limitador`).
+
+        Args:
+            path_or_url: Endereço do pedido.
+
+        Returns:
+            Throttle: O do dados.gov.pt para o catálogo; o do INE para o resto.
+        """
+        return self._limitador(path_or_url)
+
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
+        """Não verifica nada: o estado fica para :meth:`_get`.
+
+        :meth:`_get` regista primeiro o estado e o tempo da resposta e só
+        depois levanta o erro HTTP.
+
+        Args:
+            resp: A resposta.
+            label: O endpoint.
+        """
+        del resp, label
 
     # -- HTTP ------------------------------------------------------------- #
 
@@ -231,22 +319,15 @@ class INEClient:
         Raises:
             requests.HTTPError: Se o servidor devolver um estado de erro.
         """
-        # Regista o endpoint (último segmento não vazio do URL) e os parâmetros.
+        # O endpoint (último segmento não vazio do URL) nomeia o pedido nos
+        # registos; a classe base regista o GET com os parâmetros.
         endpoint = url.rstrip("/").rsplit("/", 1)[-1]
-        logger.debug(
-            "GET %s %s", endpoint, "&".join(f"{k}={v}" for k, v in params.items())
-        )
         inicio = time.monotonic()
-        # Cada tentativa (também as retentativas) espera pelo limitador do servidor.
-        resp = get_with_retries(
-            self.session,
-            url,
-            policy=self.retry,
-            throttle=self._limitador(url),
-            logger=logger,
-            label=endpoint,
-            params=params,
-            timeout=self.timeout,
+        # Cada tentativa (também as retentativas) espera pelo limitador do
+        # servidor; a API nem sempre anuncia a codificação, e a classe base
+        # força UTF-8 para preservar acentos.
+        resp = self._send(
+            "GET", url, params=params, label=endpoint, retry_policy=self.retry
         )
         logger.debug(
             "HTTP %s de %s em %.2fs",
@@ -255,8 +336,6 @@ class INEClient:
             time.monotonic() - inicio,
         )
         resp.raise_for_status()
-        # A API nem sempre anuncia a codificação; força-se UTF-8 para preservar acentos.
-        resp.encoding = "utf-8"
         return resp.text
 
     def _limitador(self, url: str) -> Throttle:
