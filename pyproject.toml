@@ -21,7 +21,7 @@ dependencies = [
     "requests>=2.31.0",
     "pandas>=2.2.2",
     # Shared plumbing of these wrappers (CLI, frames, writers and HTTP helpers).
-    "wrapkit>=0.7,<0.8",
+    "wrapkit>=0.8,<0.9",
     "pyarrow>=15.0",
 ]
 
