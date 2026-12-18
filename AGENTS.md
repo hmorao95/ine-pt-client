@@ -47,7 +47,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-from PyPI (`wrapkit>=0.8,<0.9` in `pyproject.toml`): CLI logging and the `main()` runner
+from PyPI (`wrapkit>=0.9,<0.10` in `pyproject.toml`): CLI logging and the `main()` runner
 (given the Portuguese `Erro` / `Comando falhou` texts), the HTTP client base
 class (`wrapkit.client.BaseClient`: the session, User-Agent, timeouts,
 retries and throttle), Fire's code parsing, the tidy shape, polars
@@ -136,8 +136,11 @@ versions in `uv.lock` if it moved them past those.
   `connect_timeout` and `timeout`. One throttle per host: `LIMITE_INE`
   (15 req/s, INE's published minimum; the base class's own throttle, key
   `www.ine.pt`) and `LIMITE_CATALOGO` (1 req/s, no published limit), keyed
-  by host so clients share the budget; the `_throttle_for` hook picks one by
-  URL (`_limitador`). `intervalo_min` may only slow INE down. The catalogue
+  by host so clients share the budget. The catalogue's is the
+  `https://dados.gov.pt/` entry of `rate_limits` (wrapkit derives the key
+  `dados.gov.pt` and picks it by URL in its default `_throttle_for`; it
+  applies `intervalo_min` there only when slower than the limit).
+  `intervalo_min` may only slow INE down. The catalogue
   search (`procurar`, dados.gov.pt) goes through it too. Tests reset the
   shared throttle state (`tests/conftest.py`, with `wrapkit.testing`'s
   `wrapkit_fresh_throttles`).

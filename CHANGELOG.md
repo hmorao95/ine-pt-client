@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The catalogue's (dados.gov.pt) request budget is declared as a host entry
+  of wrapkit 0.9's `rate_limits` table, picked by each request's URL,
+  instead of a throttle built in the constructor and chosen by a
+  `_throttle_for` override. Its limit, its throttle key (`dados.gov.pt`,
+  shared by every client in the process) and `intervalo_min` applying there
+  only when slower are unchanged; the throttle is now built on the first
+  catalogue request, and the host is matched for `https` URLs only (the
+  catalogue's).
+- Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `INEClient` is built on wrapkit's `BaseClient`, which now provides the
   session handling (`close`, `with`), the User-Agent, the timeouts, the

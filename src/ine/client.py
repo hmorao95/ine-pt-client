@@ -43,12 +43,12 @@ import json
 import re
 import time
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, overload, override
-from urllib.parse import urlsplit
 
 import pandas as pd
 from wrapkit.client import BaseClient
-from wrapkit.http import RateLimit, RetryPolicy, Throttle
+from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
 
@@ -176,9 +176,13 @@ class INEClient(BaseClient):
     project_url = "https://github.com/hmorao95/ine-pt-client"
     default_timeout = 120.0
     # O limite do INE, com o servidor como chave: todos os clientes do processo
-    # partilham o mesmo orçamento. O catálogo tem o seu (ver _limitador).
+    # partilham o mesmo orçamento. O catálogo tem o seu (rate_limits).
     rate_limit = LIMITE_INE
     throttle_key = "www.ine.pt"
+    # Os pedidos ao dados.gov.pt (o catálogo), escolhidos pelo endereço, têm o
+    # orçamento do servidor, com a chave ``dados.gov.pt`` (o nome do servidor).
+    # Só herdam o intervalo_min quando este é mais lento do que o limite.
+    rate_limits = MappingProxyType({"https://dados.gov.pt/": LIMITE_CATALOGO})
     # Retenta 429 e 5xx com espera exponencial; cada tentativa passa pelo
     # limitador e um Retry-After do servidor é cumprido por inteiro.
     retry_policy = RetryPolicy(statuses=frozenset({429, 500, 502, 503, 504}))
@@ -218,16 +222,6 @@ class INEClient(BaseClient):
             requests_per_second=por_segundo,
         )
         self.retry: RetryPolicy = self._policy
-        self._limitadores = {
-            "www.ine.pt": self._throttle,
-            # O catálogo só herda o intervalo_min quando este é mais lento.
-            "dados.gov.pt": Throttle(
-                por_segundo if por_segundo and por_segundo < 1 else None,
-                logger,
-                limit=LIMITE_CATALOGO,
-                key="dados.gov.pt",
-            ),
-        }
         # Modo de pedido detetado no primeiro bloco de cada série (ver _pedir_blocos).
         self._modo_multi: bool | None = None
 
@@ -278,18 +272,6 @@ class INEClient(BaseClient):
         return {"lang": self.lang, **super()._repr_fields()}
 
     @override
-    def _throttle_for(self, path_or_url: str) -> Throttle:
-        """Devolve o limitador do servidor do pedido (ver :meth:`_limitador`).
-
-        Args:
-            path_or_url: Endereço do pedido.
-
-        Returns:
-            Throttle: O do dados.gov.pt para o catálogo; o do INE para o resto.
-        """
-        return self._limitador(path_or_url)
-
-    @override
     def _check(self, resp: requests.Response, label: str) -> None:
         """Não verifica nada: o estado fica para :meth:`_get`.
 
@@ -337,19 +319,6 @@ class INEClient(BaseClient):
         )
         resp.raise_for_status()
         return resp.text
-
-    def _limitador(self, url: str) -> Throttle:
-        """Devolve o limitador do servidor de ``url``.
-
-        Args:
-            url: Endereço do pedido.
-
-        Returns:
-            Throttle: O do dados.gov.pt para o catálogo; o do INE para o resto.
-        """
-        if urlsplit(url).hostname == "dados.gov.pt":
-            return self._limitadores["dados.gov.pt"]
-        return self._limitadores["www.ine.pt"]
 
     @staticmethod
     def _pausar(segundos: float) -> None:

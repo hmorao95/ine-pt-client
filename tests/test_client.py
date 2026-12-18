@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pytest
 import requests
-from wrapkit.http import RateLimitError, RetryPolicy
+from wrapkit.http import RateLimitError, RetryPolicy, Throttle
 
 from ine import (
     BASE_URL,
@@ -760,9 +760,26 @@ def test_intervalo_respeita_os_limites(
 ) -> None:
     """O intervalo pode abrandar, nunca acelerar nem desligar o limite."""
     cliente = INEClient(intervalo_min=intervalo)
-    assert cliente._limitador(META_URL).interval == pytest.approx(ine)
-    assert cliente._limitador(BASE_URL).interval == pytest.approx(ine)
-    assert cliente._limitador(CATALOGO_URL).interval == pytest.approx(catalogo)
+    assert cliente._throttle_for(META_URL).interval == pytest.approx(ine)
+    assert cliente._throttle_for(BASE_URL).interval == pytest.approx(ine)
+    assert cliente._throttle_for(CATALOGO_URL).interval == pytest.approx(catalogo)
+
+
+def test_um_limitador_por_servidor_com_a_sua_chave() -> None:
+    """Cada servidor tem o seu orçamento, com o nome do servidor como chave."""
+    cliente = INEClient()
+    ine = cliente._throttle_for(META_URL)
+    catalogo = cliente._throttle_for(CATALOGO_URL)
+    assert ine is cliente._throttle
+    assert ine is cliente._throttle_for(BASE_URL)
+    assert catalogo is not ine
+    assert catalogo is cliente._throttle_for(f"{CATALOGO_URL}?page=2")  # um só
+    assert ine._state is Throttle(key="www.ine.pt")._state
+    assert catalogo._state is Throttle(key="dados.gov.pt")._state
+    assert catalogo.limit is LIMITE_CATALOGO
+    assert catalogo.within is None  # o catálogo não conta no orçamento do INE
+    # Dois clientes partilham o orçamento do catálogo.
+    assert INEClient()._throttle_for(CATALOGO_URL)._state is catalogo._state
 
 
 def test_intervalo_mais_rapido_que_o_limite_falha() -> None:
