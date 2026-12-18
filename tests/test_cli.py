@@ -1,44 +1,45 @@
-"""Testes da interface de linha de comandos (``ine.cli``) e da coerência de versões.
+"""
+This module tests the command-line interface (``ine.cli``) and the version consistency.
 
 A CLI cria o seu próprio cliente, por isso a API simulada liga-se ao nível da
 classe ``INEClient`` e as pausas entre pedidos anulam-se. Os subcomandos correm
 pelo Fire, através de ``cli([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io
-from pathlib import Path
-from typing import Any, override
+import io  # For the fake console streams
+from pathlib import Path  # For the repository root and output paths
+from typing import Any, override  # For loose types and the overridden stream methods
 
-import fire
-import pandas as pd
-import pytest
-import requests
-from fire import decorators
+import fire  # For running the CLI class through Fire
+import pandas as pd  # For reading the written CSV files
+import pytest  # For fixtures, output capture and monkeypatching
+import requests  # For the HTTP error raised by the fake
+from fire import decorators  # For reading the parse functions set on each subcommand
 
-import ine
-from ine import INEClient
+import ine  # For the package's version and main entry point
+from ine import INEClient  # For patching the client's requests
 from ine.cli import (
-    _COMANDOS,
-    _PARAMETROS_CODIGO,
-    _Cli,
-    _codigo_texto,
-    _literal_com_codigos,
-    _manter_codigos_em_texto,
-    _normalizar_dims,
-    _saidas_utf8,
-    cli,
+    _COMANDOS,  # For the list of known subcommands
+    _PARAMETROS_CODIGO,  # For the parameters kept as text
+    _Cli,  # For driving the subcommands through Fire
+    _codigo_texto,  # For the quote-stripping code parser
+    _literal_com_codigos,  # For the leading-zero aware literal parser
+    _manter_codigos_em_texto,  # For installing the code-keeping parsers
+    _normalizar_dims,  # For the --dims normaliser
+    _saidas_utf8,  # For switching redirected outputs to UTF-8
+    cli,  # For the command's entry point
 )
-from tests.test_client import FakeAPI, FakeAPIErros
-from tests.test_tidy import COLUNAS_TIDY
+from tests.test_client import FakeAPI, FakeAPIErros  # For the simulated INE API
+from tests.test_tidy import COLUNAS_TIDY  # For the expected tidy columns
 
 RAIZ = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
-    """Liga todos os clientes à API simulada e anula as pausas."""
+    """This function connects every client to the simulated API and cancels the pauses."""
     api = FakeAPI()
     monkeypatch.setattr(
         INEClient, "_get", lambda self, url, params: api.get(url, params)
@@ -48,7 +49,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
 
 
 def test_cli_metadados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
-    """Forma antiga sem --dados: mostra só a metainformação e não pede dados."""
+    """This function checks that the old form without --dados shows only the metadata and requests no data."""
     cli(["0011889"])
     out = capsys.readouterr().out
     assert "varcd: 0011889" in out
@@ -59,7 +60,7 @@ def test_cli_metadados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> Non
 
 
 def test_cli_dados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
-    """Forma antiga com --dados e --inicio: mostra a amostra já recortada."""
+    """This function checks that the old form with --dados and --inicio shows the already trimmed sample."""
     cli(["0011889", "--dados", "--inicio", "2005-02-01"])
     out = capsys.readouterr().out
     # 2 períodos (fev. e mar.) x 2 setores, num único pedido de dados.
@@ -70,12 +71,12 @@ def test_cli_dados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_main_continua_exportado() -> None:
-    """``ine.main`` continua a ser a função da CLI, ``ine.cli.cli``."""
+    """This function checks that ``ine.main`` is still the CLI function, ``ine.cli.cli``."""
     assert ine.main is cli
 
 
 def test_subcomandos(fake: FakeAPI) -> None:
-    """metadados, titulo, periodos e inspecionar devolvem o texto esperado."""
+    """This function checks that metadados, titulo, periodos and inspecionar return the expected text."""
     app = _Cli()
     assert "varcd: 0011889" in fire.Fire(app, command=["metadados", "0011889"])
     titulo = fire.Fire(app, command=["titulo", "0011889"])
@@ -89,7 +90,7 @@ def test_subcomandos(fake: FakeAPI) -> None:
 
 
 def test_cli_procurar(fake: FakeAPI) -> None:
-    """O subcomando procurar mostra códigos e nomes, ou diz que não houve resultados."""
+    """This function checks that the procurar subcommand shows codes and names, or says there were no results."""
     app = _Cli()
     texto = fire.Fire(
         app, command=["procurar", "preços na produção", "--max_resultados", "5"]
@@ -106,7 +107,7 @@ def test_cli_procurar(fake: FakeAPI) -> None:
 def test_obter_filtra_e_escreve(
     fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """O subcomando obter filtra por dimensão, mostra a tabela e escreve CSV/JSON em outputs/."""
+    """This function checks that the obter subcommand filters by dimension, shows the table and writes CSV/JSON in outputs/."""
     monkeypatch.chdir(tmp_path)
     app = _Cli()
     texto = fire.Fire(
@@ -129,7 +130,7 @@ def test_obter_filtra_e_escreve(
 def test_obter_fim_ano_simples_cobre_o_ano(
     fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``--fim 2005`` (que o Fire passa como int) inclui o ano inteiro."""
+    """This function checks that ``--fim 2005`` (which Fire passes as an int) includes the whole year."""
     monkeypatch.chdir(tmp_path)
     fire.Fire(_Cli(), command=["obter", "0011889", "--fim", "2005", "--out", "a.csv"])
     df = pd.read_csv(tmp_path / "outputs" / "a.csv")
@@ -137,7 +138,7 @@ def test_obter_fim_ano_simples_cobre_o_ano(
 
 
 def test_normalizar_dims() -> None:
-    """Códigos lidos pelo Fire como números passam a texto."""
+    """This function checks that codes read by Fire as numbers become text."""
     assert _normalizar_dims(None) is None
     assert _normalizar_dims({"3": 17, 4: ["A", 2]}) == {3: "17", 4: ["A", "2"]}
     # Tuplo e conjunto são listas de códigos (o conjunto, ordenado), não texto.
@@ -154,7 +155,7 @@ def test_normalizar_dims() -> None:
 def test_dims_invalido_sai_com_erro(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str], dims: str
 ) -> None:
-    """Um --dims que não é um dicionário dá ``Erro: ...`` e código 1, sem traceback."""
+    """This function checks that a --dims that is not a dictionary gives ``Erro: ...`` and exit code 1, without a traceback."""
     with pytest.raises(SystemExit) as exc:
         cli(["obter", "0011889", "--dims", dims])
     assert exc.value.code == 1
@@ -166,7 +167,7 @@ def test_dims_invalido_sai_com_erro(
 
 @pytest.fixture
 def pedidos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Substitui ``INEClient.obter`` por um registo do que a CLI lhe passa."""
+    """This function replaces ``INEClient.obter`` with a record of what the CLI passes to it."""
     registo: list[dict[str, Any]] = []
 
     def obter(self: INEClient, varcd: str, **kwargs: Any) -> pd.DataFrame:
@@ -204,7 +205,7 @@ def pedidos(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def test_cli_mantem_zeros_a_esquerda_em_dims(
     comando: list[str], dims: dict[int, Any], pedidos: list[dict[str, Any]]
 ) -> None:
-    """Os códigos de ``--dims`` chegam ao cliente com os zeros à esquerda."""
+    """This function checks that the ``--dims`` codes reach the client with their leading zeros."""
     _manter_codigos_em_texto()
     fire.Fire(_Cli(), command=comando)
     assert pedidos[-1] == {
@@ -218,20 +219,20 @@ def test_cli_mantem_zeros_a_esquerda_em_dims(
 
 @pytest.mark.parametrize("varcd", ["0011889", '"0011889"', "'0011889'"])
 def test_cli_mantem_varcd_em_texto(varcd: str, pedidos: list[dict[str, Any]]) -> None:
-    """O ``varcd`` chega tal como foi escrito, mesmo já entre aspas."""
+    """This function checks that the ``varcd`` arrives as it was written, even when already in quotes."""
     _manter_codigos_em_texto()
     fire.Fire(_Cli(), command=["obter", varcd])
     assert pedidos[-1]["varcd"] == "0011889"
 
 
 def test_main_mantem_codigos(pedidos: list[dict[str, Any]]) -> None:
-    """O ponto de entrada aplica o tratamento dos códigos por si."""
+    """This function checks that the entry point applies the code handling itself."""
     cli(["--log-level", "warning", "obter", "0011889", "--dims", "{3: [01, 02]}"])
     assert pedidos[-1]["dims"] == {3: ["01", "02"]}
 
 
 def test_todos_os_subcomandos_com_codigos_os_mantem() -> None:
-    """Cada subcomando com ``varcd`` ou ``dims`` recebe a função de interpretação."""
+    """This function checks that every subcommand with ``varcd`` or ``dims`` gets the parsing function."""
     _manter_codigos_em_texto()
     for nome in ("metadados", "periodos", "titulo", "inspecionar"):
         nomeados = decorators.GetParseFns(getattr(_Cli, nome))["named"]
@@ -251,7 +252,7 @@ def test_todos_os_subcomandos_com_codigos_os_mantem() -> None:
     ],
 )
 def test_literal_com_codigos(texto: str, esperado: object) -> None:
-    """Só as palavras numéricas com zero à esquerda fora de aspas passam a texto."""
+    """This function checks that only numeric words with a leading zero outside quotes become text."""
     assert _literal_com_codigos(texto) == esperado
 
 
@@ -266,7 +267,7 @@ def test_literal_com_codigos(texto: str, esperado: object) -> None:
     ],
 )
 def test_codigo_texto(texto: str, esperado: str) -> None:
-    """Retira-se só um par de aspas iguais à volta do valor inteiro."""
+    """This function checks that only one pair of matching quotes around the whole value is removed."""
     assert _codigo_texto(texto) == esperado
 
 
@@ -276,7 +277,7 @@ def test_erros_esperados_saem_com_codigo_1(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    """Uma extensão inválida ou uma falha HTTP dão uma linha e código de saída 1."""
+    """This function checks that an invalid extension or an HTTP failure gives one line and exit code 1."""
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as exc:
         cli(["obter", "0011889", "--out", "x.txt"])
@@ -294,7 +295,7 @@ def test_erros_esperados_saem_com_codigo_1(
 
 
 def test_versao_coincide_com_citation() -> None:
-    """A versão do pyproject.toml, do CITATION.cff, do README e do pacote coincidem."""
+    """This function checks that the versions in pyproject.toml, CITATION.cff, the README and the package match."""
     pyproject = (RAIZ / "pyproject.toml").read_text("utf-8")
     citation = (RAIZ / "CITATION.cff").read_text("utf-8")
     readme = (RAIZ / "README.md").read_text("utf-8")
@@ -307,7 +308,7 @@ def test_versao_coincide_com_citation() -> None:
 def test_resposta_de_erro_do_ine_sai_com_codigo_1(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Indicador inexistente ou categoria inválida: ``Erro: <msg do INE>``, código 1."""
+    """This function checks that a missing indicator or an invalid category gives ``Erro: <msg do INE>`` and exit code 1."""
     api = FakeAPIErros()
     monkeypatch.setattr(
         INEClient, "_get", lambda self, url, params: api.get(url, params)
@@ -330,20 +331,20 @@ def test_resposta_de_erro_do_ine_sai_com_codigo_1(
 
 
 class _Consola(io.TextIOWrapper):
-    """Um fluxo cp1252 que diz ser uma consola interativa."""
+    """This class is a cp1252 stream that claims to be an interactive console."""
 
     @override
     def isatty(self) -> bool:
-        """Diz que é uma consola."""
+        """This method says it is a console."""
         return True
 
 
 class _Teimoso(io.TextIOWrapper):
-    """Um fluxo cp1252 que recusa mudar de codificação."""
+    """This class is a cp1252 stream that refuses to change its encoding."""
 
     @override
     def reconfigure(self, **_kwargs: Any) -> None:
-        """Recusa, como um fluxo já com dados por escrever poderia recusar."""
+        """This method refuses, as a stream with data still to write could refuse."""
         msg = "não pode mudar"
         raise ValueError(msg)
 
@@ -351,7 +352,7 @@ class _Teimoso(io.TextIOWrapper):
 def test_saidas_utf8_em_ficheiros_e_pipes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """stdout/stderr redirecionados passam a UTF-8; a consola fica como está."""
+    """This function checks that redirected stdout/stderr switch to UTF-8 while the console stays as it is."""
     with (
         (tmp_path / "out.txt").open("w", encoding="cp1252") as out,
         (tmp_path / "err.txt").open("w", encoding="cp1252") as err,
@@ -379,7 +380,7 @@ def test_saidas_utf8_em_ficheiros_e_pipes(
 def test_cli_tidy_parquet_e_update_csv(
     fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """--tidy, to-parquet, update-csv e obter --out .parquet pela CLI."""
+    """This function checks that --tidy, to-parquet, update-csv and obter --out .parquet work through the CLI."""
     monkeypatch.chdir(tmp_path)
     app = _Cli()
     texto = fire.Fire(app, command=["obter", "0011889", "--tidy"])
@@ -408,7 +409,7 @@ def test_main_reconhece_comandos_novos(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """cli() não confunde os comandos novos com a forma antiga ``ine VARCD``."""
+    """This function checks that cli() does not mistake the new commands for the old ``ine VARCD`` form."""
     monkeypatch.chdir(tmp_path)
     cli(["update-csv", "m.csv", "0011889"])
     assert "6 linhas novas/revistas" in capsys.readouterr().out

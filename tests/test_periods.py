@@ -1,14 +1,14 @@
-"""Testes da interpretação dos períodos (``ine.periods``)."""
+"""This module tests the period interpretation (``ine.periods``)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from datetime import date
+from datetime import date  # For date limits in the cases
 
-import pandas as pd
-import pytest
+import pandas as pd  # For the expected Timestamps
+import pytest  # For parametrised cases
 
-from ine import parse_periodo
-from ine.periods import _fim_do_periodo, _inicio_do_periodo
+from ine import parse_periodo  # For the period parser under test
+from ine.periods import _fim_do_periodo, _inicio_do_periodo  # For the limit helpers
 
 
 @pytest.mark.parametrize(
@@ -38,17 +38,17 @@ from ine.periods import _fim_do_periodo, _inicio_do_periodo
 def test_parse_periodo_ok(
     chave: str, ordem: str | None, esperado: pd.Timestamp
 ) -> None:
-    """Interpreta códigos e rótulos mensais, trimestrais e anuais."""
+    """This function checks that monthly, quarterly and yearly codes and labels are interpreted."""
     assert parse_periodo(chave, ordem) == pd.Timestamp(esperado)
 
 
 def test_parse_periodo_invalido() -> None:
-    """Devolve NaT quando não encontra nenhuma data."""
+    """This function checks that NaT is returned when no date is found."""
     assert pd.isna(parse_periodo("sem data aqui"))
 
 
 def test_parse_periodo_prefere_ordem_ao_rotulo() -> None:
-    """A categ_ord tem prioridade: mesmo com rótulo enganador, vence a ordem."""
+    """This function checks that categ_ord takes priority: even with a misleading label, the order wins."""
     assert parse_periodo("Dezembro de 1999", "20200101") == pd.Timestamp("2020-01-01")
 
 
@@ -61,13 +61,13 @@ def test_parse_periodo_prefere_ordem_ao_rotulo() -> None:
     ],
 )
 def test_parse_periodo_semestre(chave: str, esperado: str) -> None:
-    """Um rótulo semestral começa em janeiro ou em julho, não sempre em janeiro."""
+    """This function checks that a half-year label starts in January or July, not always in January."""
     assert parse_periodo(chave) == pd.Timestamp(esperado)
 
 
 @pytest.mark.parametrize("chave", ["2014 / 2015", "2023/2024", "2023-2024"])
 def test_parse_periodo_intervalo_de_anos_fica_nat(chave: str) -> None:
-    """Um intervalo de anos fica NaT, sem erro nem mês inventado; a ordem vence."""
+    """This function checks that a range of years stays NaT, with no error or invented month; the order wins."""
     assert pd.isna(parse_periodo(chave))
     assert parse_periodo(chave, "20140901") == pd.Timestamp("2014-09-01")
 
@@ -90,7 +90,7 @@ def test_parse_periodo_intervalo_de_anos_fica_nat(chave: str) -> None:
     ],
 )
 def test_fim_do_periodo(valor: str | int | date, esperado: str) -> None:
-    """Um fim ao ano, trimestre ou mês vai até ao último dia; um dia fica igual."""
+    """This function checks that an end given as a year, quarter or month runs to the last day; a day stays the same."""
     assert _fim_do_periodo(valor) == pd.Timestamp(esperado)
 
 
@@ -107,5 +107,5 @@ def test_fim_do_periodo(valor: str | int | date, esperado: str) -> None:
     ],
 )
 def test_inicio_do_periodo(valor: str | int, esperado: str) -> None:
-    """Um inicio AAAAMM é o primeiro dia desse mês; o resto lê-se como antes."""
+    """This function checks that an AAAAMM start is that month's first day; the rest reads as before."""
     assert _inicio_do_periodo(valor) == pd.Timestamp(esperado)

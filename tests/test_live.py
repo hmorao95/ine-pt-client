@@ -1,19 +1,20 @@
-"""Teste opcional contra a API real do INE.
+"""
+This module holds an optional test against INE's real API.
 
 Marcado ``live`` e excluído por omissão (corre com ``uv run pytest -m live``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import pandas as pd
-import pytest
+import pandas as pd  # For the expected first period
+import pytest  # For the live marker
 
-from ine import INEClient
+from ine import INEClient  # For the client under test
 
 
 @pytest.mark.live
 def test_live_producao_industrial() -> None:
-    """Obtém um ano da produção industrial do setor 17 na API real."""
+    """This function checks that one year of sector 17's industrial production comes from the real API."""
     cliente = INEClient()
     md = cliente.metadados("0011889")
     assert md.periodicidade == "Mensal"

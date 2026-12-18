@@ -1,20 +1,21 @@
-"""Minimal example: industrial production for two CAE divisions since 2015.
+"""
+This module is a minimal example: industrial production for two CAE divisions since 2015.
 
 Run with::
 
     uv run python examples/quickstart.py
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from ine import INEClient
+from ine import INEClient  # For the INE indicator client
 
 VARCD = "0011889"  # industrial production index, by CAE Rev. 3 division, monthly
 SECTORS = ["17", "20"]  # pulp and paper; chemicals
 
 
 def main() -> None:
-    """Fetch the series and print one yearly average per sector."""
+    """This function fetches the series and prints one yearly average per sector."""
     cliente = INEClient()
     md = cliente.metadados(VARCD)
     print(f"{md.nome} ({md.periodicidade}, {md.unidade})")

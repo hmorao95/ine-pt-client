@@ -1,15 +1,19 @@
-"""Formato tidy comum aos wrappers e conversão para polars, sem pedidos HTTP."""
+"""This module provides the tidy format shared by the wrappers and the polars conversion, with no HTTP requests."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re
-from typing import TYPE_CHECKING
+import re  # For the dim_N column pattern
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
-from wrapkit.frames import as_polars, empty_tidy, tidy_frame
+import pandas as pd  # For the data frames reshaped
+from wrapkit.frames import (
+    as_polars,  # For the polars conversion
+    empty_tidy,  # For the empty tidy frame
+    tidy_frame,  # For the shared tidy layout
+)
 
 if TYPE_CHECKING:
-    import polars as pl
+    import polars as pl  # For the polars return type
 
 # Colunas do formato tidy comum a todos os wrappers (em inglês, para se juntarem).
 _TIDY_DATA = "date"
@@ -19,7 +23,8 @@ _DIM_RE = re.compile(r"^dim_(\d+)$")
 
 
 def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
-    """Converte o DataFrame de :meth:`INEClient.obter` no formato tidy comum.
+    """
+    This function converts the DataFrame of :meth:`INEClient.obter` into the shared tidy format.
 
     Fica com ``date``, as dimensões ``indicator`` (``varcd``), ``geo``
     (``geocod``, se existir) e ``dim_N`` (códigos, em texto), ``value`` e
@@ -55,7 +60,8 @@ def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
 
 
 def _para_polars(df: pd.DataFrame) -> pl.DataFrame:
-    """Converte um DataFrame pandas em polars, importando o polars só agora.
+    """
+    This function converts a pandas DataFrame to polars, importing polars only then.
 
     Args:
         df: O DataFrame a converter.

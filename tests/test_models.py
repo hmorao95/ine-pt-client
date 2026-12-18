@@ -1,15 +1,15 @@
-"""Testes das classes de dados da metainformação (``ine.models``)."""
+"""This module tests the metadata data classes (``ine.models``)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import pandas as pd
+import pandas as pd  # For the expected period date
 
-from ine import Categoria, Dimensao, Metadados
-from tests.test_client import _dim
+from ine import Categoria, Dimensao, Metadados  # For the data classes under test
+from tests.test_client import _dim  # For looking up a dimension by number
 
 
 def test_categoria_data() -> None:
-    """Uma categoria temporal converte-se na data do período."""
+    """This function checks that a time category converts to the period's date."""
     c = Categoria(
         dim_num=1, codigo="S3A200501", descricao="Janeiro de 2005", ordem="20050101"
     )
@@ -17,7 +17,7 @@ def test_categoria_data() -> None:
 
 
 def test_dimensao_helpers() -> None:
-    """Os mapas por código e por descrição devolvem a categoria certa."""
+    """This function checks that the maps by code and by description return the right category."""
     cats = [Categoria(3, "17", "Pasta"), Categoria(3, "20", "Químicos")]
     d = Dimensao(num=3, descricao="CAE", categorias=cats)
     assert d.codigos == ["17", "20"]
@@ -26,7 +26,7 @@ def test_dimensao_helpers() -> None:
 
 
 def test_metadados_dimensao_e_dim_tempo() -> None:
-    """Encontra dimensões pelo número e a temporal pela convenção (1)."""
+    """This function checks that dimensions are found by number and the time one by convention (1)."""
     md = Metadados(
         varcd="X",
         nome="n",

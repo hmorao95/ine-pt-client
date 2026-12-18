@@ -1,29 +1,30 @@
-"""Testes da atualização incremental (``ine.incremental``).
+"""
+This module tests the incremental update (``ine.incremental``).
 
 ``new_observations`` e ``update_csv`` correm contra a mesma API simulada de
 ``tests/test_client.py`` (nunca a rede) e escrevem só em ``tmp_path``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-from typing import TYPE_CHECKING, Any
+import json  # For editing the fake API's JSON answers
+from typing import TYPE_CHECKING, Any  # For type-only imports and loose request types
 
-import pandas as pd
-import pytest
+import pandas as pd  # For reading the CSV and building frames
+import pytest  # For fixtures and parametrisation
 
-from ine import META_URL, INEClient
-from ine.incremental import _ler_existente
-from tests import test_client
-from tests.test_client import FakeAPI, _ligar
+from ine import META_URL, INEClient  # For matching metadata requests and the client
+from ine.incremental import _ler_existente  # For reading an earlier CSV extraction
+from tests import test_client  # For the sample values and metadata of the fake API
+from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from pathlib import Path  # For the temporary CSV paths
 
 
 @pytest.fixture
 def cliente() -> INEClient:
-    """Cliente sem pausas, ligado à API simulada."""
+    """This function returns a client without pauses, connected to the simulated API."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPI())
     return c
@@ -36,7 +37,7 @@ def test_update_csv_ciclo_completo(
     monkeypatch: pytest.MonkeyPatch,
     tidy: bool,
 ) -> None:
-    """Primeira escrita, só novas, revisão substituída e segunda corrida idempotente."""
+    """This function checks that a first write, new rows only, a replaced revision and an idempotent second run all work."""
     csv = tmp_path / "ipi.csv"
     # 1) Primeira vez: escreve tudo até fevereiro.
     primeiro = cliente.update_csv(csv, "0011889", fim="2005-02-28", tidy=tidy)
@@ -70,7 +71,7 @@ def test_update_csv_ciclo_completo(
 
 
 def test_update_csv_confidencial_e_idempotente(tmp_path: Path) -> None:
-    """Células confidenciais (NaN) não contam como revistas a cada corrida."""
+    """This function checks that confidential cells (NaN) do not count as revised on every run."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPI(confidencial=True))
     csv = tmp_path / "conf.csv"
@@ -82,10 +83,10 @@ def test_update_csv_confidencial_e_idempotente(tmp_path: Path) -> None:
 
 
 class FakeAPISemGeo(FakeAPI):
-    """Como ``FakeAPI``, mas as linhas do setor 20 vêm sem ``geocod``."""
+    """This class is like ``FakeAPI``, but the rows of sector 20 come without ``geocod``."""
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como ``FakeAPI``, sem a geografia do setor 20."""
+        """This method answers like ``FakeAPI``, without sector 20's geography."""
         txt = super().get(url, params)
         if url == META_URL:
             return txt
@@ -99,7 +100,7 @@ class FakeAPISemGeo(FakeAPI):
 
 @pytest.mark.parametrize("tidy", [False, True])
 def test_update_csv_dimensao_em_falta_idempotente(tmp_path: Path, tidy: bool) -> None:
-    """Uma dimensão em falta tem a mesma chave no CSV e na extração fresca."""
+    """This function checks that a missing dimension has the same key in the CSV and in the fresh extraction."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPISemGeo())
     csv = tmp_path / "semgeo.csv"
@@ -115,7 +116,7 @@ def test_update_csv_dimensao_em_falta_idempotente(tmp_path: Path, tidy: bool) ->
 def test_update_csv_primeira_corrida_sem_dados(
     cliente: INEClient, tmp_path: Path
 ) -> None:
-    """Sem dados na primeira corrida não se cria o CSV; a seguinte escreve tudo."""
+    """This function checks that no data on the first run creates no CSV, and the next run writes everything."""
     csv = tmp_path / "vazio.csv"
     assert cliente.update_csv(csv, "0011889", inicio="2006-01-01").empty
     assert not csv.exists()
@@ -126,7 +127,7 @@ def test_update_csv_primeira_corrida_sem_dados(
 def test_update_csv_le_csv_vazio_como_sem_extracao(
     cliente: INEClient, tmp_path: Path
 ) -> None:
-    """Um CSV sem colunas (escrito por versões antigas) conta como extração vazia."""
+    """This function checks that a CSV without columns (written by old versions) counts as an empty extraction."""
     csv = tmp_path / "antigo.csv"
     pd.DataFrame().to_csv(csv, index=False)
     assert len(cliente.new_observations(csv, "0011889")) == 6
@@ -137,15 +138,15 @@ def test_update_csv_le_csv_vazio_como_sem_extracao(
 
 
 class FakeAPISinal(FakeAPI):
-    """Como ``FakeAPI``, com ``sinal_conv`` vazio ou, se pedido, "Pe" em março."""
+    """This class is like ``FakeAPI``, with ``sinal_conv`` empty or, if asked, "Pe" in March."""
 
     def __init__(self, marcar: bool) -> None:
-        """Guarda se março de 2005 vem marcado como valor preliminar."""
+        """This method stores whether March 2005 is flagged as a preliminary value."""
         super().__init__()
         self.marcar = marcar
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como ``FakeAPI``, acrescentando os sinais de convenção."""
+        """This method answers like ``FakeAPI``, adding the convention signs."""
         txt = super().get(url, params)
         if url == META_URL:
             return txt
@@ -159,7 +160,7 @@ class FakeAPISinal(FakeAPI):
 
 
 def test_update_csv_sinal_conv_novo_conta_como_revisao(tmp_path: Path) -> None:
-    """Um sinal de convenção que aparece numa coluna guardada vazia é uma revisão."""
+    """This function checks that a convention sign appearing in a column stored empty is a revision."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPISinal(marcar=False))
     csv = tmp_path / "sinal.csv"
@@ -176,19 +177,20 @@ def test_update_csv_sinal_conv_novo_conta_como_revisao(tmp_path: Path) -> None:
 
 
 class FakeAPISinalSoAlguns(FakeAPI):
-    """Como ``FakeAPI``, com ``sinal_conv`` só nas células de ``sinais``.
+    """
+    This class is like ``FakeAPI``, with ``sinal_conv`` only in the cells of ``sinais``.
 
     Como no INE, sem nenhum sinal no pedido as colunas ``sinal_conv`` e
     ``sinal_conv_desc`` nem aparecem na extração.
     """
 
     def __init__(self, sinais: dict[str, tuple[str, str]]) -> None:
-        """Guarda o sinal (código, descrição) de cada rótulo de período."""
+        """This method stores the sign (code, description) of each period label."""
         super().__init__()
         self.sinais = sinais
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como ``FakeAPI`` e marca os períodos de ``sinais``."""
+        """This method answers like ``FakeAPI`` and flags the periods of ``sinais``."""
         txt = super().get(url, params)
         if url == META_URL:
             return txt
@@ -201,7 +203,8 @@ class FakeAPISinalSoAlguns(FakeAPI):
 
 
 def test_update_csv_sinal_retirado_conta_como_revisao(tmp_path: Path) -> None:
-    """Um «Po» que o INE retira com o mesmo valor é uma revisão.
+    """
+    This function checks that a «Po» that INE removes with the same value is a revision.
 
     Antes, a coluna desaparecia da extração fresca e não era comparada: o
     ficheiro guardava o «Po» para sempre.
@@ -226,7 +229,7 @@ def test_update_csv_sinal_retirado_conta_como_revisao(tmp_path: Path) -> None:
 
 
 def test_update_csv_sinal_acrescentado_conta_como_revisao(tmp_path: Path) -> None:
-    """Um sinal novo num valor inalterado é uma revisão, e o ficheiro mostra-o."""
+    """This function checks that a new sign on an unchanged value is a revision, and the file shows it."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPISinalSoAlguns({}))
     csv = tmp_path / "rv.csv"
@@ -251,7 +254,7 @@ def test_update_csv_sinal_acrescentado_conta_como_revisao(tmp_path: Path) -> Non
 def test_update_csv_fresco_vazio_nao_toca_no_ficheiro(
     cliente: INEClient, tmp_path: Path, tidy: bool
 ) -> None:
-    """Uma janela ainda sem dados devolve vazio, sem IndexError e sem escrever."""
+    """This function checks that a window still without data returns empty, without IndexError and without writing."""
     csv = tmp_path / "ipi.csv"
     assert len(cliente.update_csv(csv, "0011889", tidy=tidy)) == 6
     antes = csv.read_bytes()
@@ -263,7 +266,7 @@ def test_update_csv_fresco_vazio_nao_toca_no_ficheiro(
 
 
 def test_new_observations(cliente: INEClient, tmp_path: Path) -> None:
-    """Devolve só o que falta a um DataFrame ou a um CSV."""
+    """This function checks that only what is missing from a DataFrame or a CSV is returned."""
     parcial = cliente.obter("0011889", fim="2005-01-31")
     novas = cliente.new_observations(parcial, "0011889")
     assert sorted(novas["periodo_cod"].unique()) == ["S3A200502", "S3A200503"]
@@ -280,7 +283,7 @@ def test_new_observations(cliente: INEClient, tmp_path: Path) -> None:
 def test_new_observations_sem_revisoes(
     cliente: INEClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """include_revisions=False ignora valores revistos."""
+    """This function checks that include_revisions=False ignores revised values."""
     tudo = cliente.obter("0011889")
     valores = dict(test_client._VALORES)
     valores["S3A200502", "20"] = 1.0
@@ -290,7 +293,7 @@ def test_new_observations_sem_revisoes(
 
 
 def test_ler_existente_mantem_codigos_em_texto(tmp_path: Path) -> None:
-    """Um código com zero à esquerda sobrevive à ida e volta pelo CSV."""
+    """This function checks that a code with a leading zero survives the round trip through the CSV."""
     fresco = pd.DataFrame(
         {
             "varcd": ["0011889"],

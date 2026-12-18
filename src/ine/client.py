@@ -1,4 +1,5 @@
-"""Cliente Python reutilizável para a API JSON de indicadores do INE (Portugal).
+"""
+This module provides a reusable Python client for the JSON indicator API of INE (Portugal).
 
 Trata qualquer indicador do INE (não apenas as indústrias intensivas em
 eletricidade deste paper): lê a metainformação, enumera os períodos, obtém os
@@ -36,41 +37,57 @@ Este módulo não guarda estado nem cache; a cache incremental fica a cargo de
 quem o usa (ver ``ine_eii.py``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import dataclasses
-import json
-import re
-import time
-from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, overload, override
+import dataclasses  # For copying the retry policy with new values
+import json  # For decoding the API's JSON answers
+import re  # For the patterns that pick the varcd out of catalogue links
+import time  # For timing each request
+from pathlib import Path  # For the Parquet and CSV paths
+from types import MappingProxyType  # For the read-only per-host rate limit table
+from typing import (
+    TYPE_CHECKING,  # For imports needed only by the type checker
+    Any,  # For loose JSON and keyword argument types
+    Literal,  # For the as_polars overload flags
+    overload,  # For the pandas and polars signatures of obter
+    override,  # For marking the BaseClient hooks
+)
 
-import pandas as pd
-from wrapkit.client import BaseClient
-from wrapkit.http import RateLimit, RetryPolicy
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+import pandas as pd  # For the data frames returned
+from wrapkit.client import BaseClient  # For the shared HTTP client base
+from wrapkit.http import RateLimit, RetryPolicy  # For the rate limits and retry rules
+from wrapkit.io import write_frame  # For writing the Parquet file
+from wrapkit.log import package_logger  # For the package's logger
 
 from ine.incremental import (
-    _chave_em_texto,
-    _colunas_chave,
-    _ler_existente,
-    _ordem_chave,
-    _ordem_colunas,
-    _selecionar_novas,
+    _chave_em_texto,  # For the key columns as text when merging
+    _colunas_chave,  # For the columns that identify a row
+    _ler_existente,  # For reading the earlier extraction
+    _ordem_chave,  # For sorting rows by the key
+    _ordem_colunas,  # For the updated CSV's column order
+    _selecionar_novas,  # For picking the new and revised rows
 )
-from ine.models import Categoria, Dimensao, Metadados
-from ine.parsing import to_number
-from ine.periods import _fim_do_periodo, _inicio_do_periodo, parse_periodo
-from ine.tidy import _formato_tidy, _para_polars
+from ine.models import Categoria, Dimensao, Metadados  # For the metadata data classes
+from ine.parsing import to_number  # For converting values to numbers
+from ine.periods import (
+    _fim_do_periodo,  # For the last day of the end limit
+    _inicio_do_periodo,  # For the first day of the start limit
+    parse_periodo,  # For turning period keys into dates
+)
+from ine.tidy import _formato_tidy, _para_polars  # For the tidy and polars outputs
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-    from datetime import date
+    from collections.abc import (
+        Collection,  # For the dimension code collections
+        Iterable,  # For the codes joined into one parameter
+        Iterator,  # For the generators of blocks and rows
+        Mapping,  # For the dimension filters
+        Sequence,  # For the period lists cut into blocks
+    )
+    from datetime import date  # For date limits in annotations
 
-    import polars as pl
-    import requests
+    import polars as pl  # For the polars return type
+    import requests  # For the session type in annotations
 
 # Logger do pacote. Como biblioteca, só emite registos; o NullHandler mantém-nos
 # silenciosos até uma aplicação (ou a CLI, ver ``ine.cli._configure_logging``)
@@ -119,7 +136,8 @@ _CAMPOS_NAO_DIM = {"valor", "ind_string", "sinal_conv", "sinal_conv_desc"}
 
 
 def _blocos[T](seq: Sequence[T], n: int) -> Iterator[list[T]]:
-    """Divide uma sequência em blocos consecutivos de tamanho ``n``.
+    """
+    This function splits a sequence into consecutive blocks of size ``n``.
 
     Args:
         seq: Sequência a dividir.
@@ -138,7 +156,8 @@ def _blocos[T](seq: Sequence[T], n: int) -> Iterator[list[T]]:
 
 
 class INEClient(BaseClient):
-    """Cliente HTTP para a API JSON de indicadores do INE.
+    """
+    This class is an HTTP client for INE's JSON indicator API.
 
     Reutilizável entre indicadores e projetos. Não guarda cache; mantém apenas
     uma sessão HTTP com retentativas. A sessão, o User-Agent, os tempos de
@@ -203,7 +222,7 @@ class INEClient(BaseClient):
         *,
         intervalo_min: float | None = 0.5,
     ) -> None:
-        """Guarda a configuração e cria (ou reutiliza) a sessão HTTP."""
+        """This method stores the settings and creates (or reuses) the HTTP session."""
         self.lang = lang
         self.pausa = pausa
         self.pausa_lento = pausa_lento
@@ -227,7 +246,8 @@ class INEClient(BaseClient):
 
     @property
     def timeout(self) -> float:
-        """Segundos de espera pela resposta (leitura).
+        """
+        This method returns the seconds to wait for the answer (read).
 
         A ligação tem :attr:`connect_timeout`. Pode atribuir-se um par
         (ligação, leitura), que passa a valer para os dois, ou um número,
@@ -240,7 +260,8 @@ class INEClient(BaseClient):
 
     @timeout.setter
     def timeout(self, valor: float | tuple[float, float]) -> None:
-        """Muda os tempos de espera dos pedidos seguintes.
+        """
+        This method changes the timeouts of the next requests.
 
         Args:
             valor: Um par (ligação, leitura) ou um número para ambos.
@@ -252,7 +273,8 @@ class INEClient(BaseClient):
 
     @override
     def _retry_policy(self) -> RetryPolicy:
-        """Devolve as regras de retentativa com ``tentativas`` e ``backoff``.
+        """
+        This method returns the retry rules with ``tentativas`` and ``backoff``.
 
         Returns:
             RetryPolicy: :attr:`retry_policy` com o número de retentativas e
@@ -264,7 +286,8 @@ class INEClient(BaseClient):
 
     @override
     def _repr_fields(self) -> dict[str, object]:
-        """Devolve o que ``repr`` mostra: o idioma e os tempos de espera.
+        """
+        This method returns what ``repr`` shows: the language and the timeouts.
 
         Returns:
             dict[str, object]: ``lang``, ``timeout`` e ``connect_timeout``.
@@ -273,7 +296,8 @@ class INEClient(BaseClient):
 
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
-        """Não verifica nada: o estado fica para :meth:`_get`.
+        """
+        This method checks nothing: the status is left to :meth:`_get`.
 
         :meth:`_get` regista primeiro o estado e o tempo da resposta e só
         depois levanta o erro HTTP.
@@ -289,7 +313,8 @@ class INEClient(BaseClient):
     def _get(self, url: str, params: dict[str, Any]) -> str:
         # O erro HTTP vem de `raise_for_status`, não de um `raise` explícito.
         # ruff: ignore[docstring-extraneous-exception]
-        """Faz um GET e devolve o texto da resposta, forçando UTF-8.
+        """
+        This method sends a GET and returns the answer's text, forcing UTF-8.
 
         Args:
             url: Endpoint da API.
@@ -322,7 +347,8 @@ class INEClient(BaseClient):
 
     @staticmethod
     def _pausar(segundos: float) -> None:
-        """Dorme entre pedidos, para não sobrecarregar a API, e regista a pausa.
+        """
+        This method sleeps between requests, so as not to overload the API, and logs the pause.
 
         Args:
             segundos: Duração da pausa; zero ou menos não dorme.
@@ -336,7 +362,8 @@ class INEClient(BaseClient):
     def metadados(self, varcd: str, lang: str | None = None) -> Metadados:
         # O ValueError vem de `_node`, não de um `raise` explícito aqui.
         # ruff: ignore[docstring-extraneous-exception]
-        """Lê e estrutura a metainformação de um indicador.
+        """
+        This method reads and structures an indicator's metadata.
 
         Args:
             varcd: Código do indicador (``varcd`` do INE).
@@ -416,7 +443,8 @@ class INEClient(BaseClient):
     ) -> list[Categoria]:
         # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
         # ruff: ignore[docstring-extraneous-exception]
-        """Devolve as categorias da dimensão temporal, por ordem cronológica.
+        """
+        This method returns the categories of the time dimension, in chronological order.
 
         Args:
             varcd: Código do indicador.
@@ -436,7 +464,8 @@ class INEClient(BaseClient):
     def titulo(self, varcd: str) -> str:
         # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
         # ruff: ignore[docstring-extraneous-exception]
-        """Devolve o nome do indicador (atalho sobre ``metadados``).
+        """
+        This method returns the indicator's name (a shortcut over ``metadados``).
 
         Args:
             varcd: Código do indicador.
@@ -454,7 +483,8 @@ class INEClient(BaseClient):
     def procurar(
         self, termo: str, max_resultados: int = 20, tam_pagina: int = 50
     ) -> pd.DataFrame:
-        """Procura indicadores do INE por texto e devolve os respetivos códigos.
+        """
+        This method searches INE indicators by text and returns their codes.
 
         A API do INE só aceita códigos (``varcd``) e não tem pesquisa. O INE
         publica, porém, cada indicador como conjunto de dados no catálogo
@@ -524,7 +554,8 @@ class INEClient(BaseClient):
     ) -> dict[str, Any]:
         # O ValueError vem de `_node`, não de um `raise` explícito aqui.
         # ruff: ignore[docstring-extraneous-exception]
-        """Faz um único pedido de dados e devolve o JSON já descodificado.
+        """
+        This method makes a single data request and returns the decoded JSON.
 
         Args:
             varcd: Código do indicador.
@@ -590,7 +621,8 @@ class INEClient(BaseClient):
     ) -> pd.DataFrame | pl.DataFrame:
         # Os ValueError vêm de `_validar_dims` e `_node`, não de um `raise` aqui.
         # ruff: ignore[docstring-extraneous-exception]
-        """Obtém a série de um indicador como DataFrame tidy.
+        """
+        This method fetches an indicator's series as a tidy DataFrame.
 
         Enumera os períodos da metainformação (a menos que ``dims[1]`` os fixe),
         recorta a janela ``[inicio, fim]`` e pede os dados em blocos. Mantém
@@ -667,7 +699,8 @@ class INEClient(BaseClient):
         tam_bloco: int | None = None,
         tidy: bool = False,
     ) -> pd.DataFrame:
-        """Implementa :meth:`obter` em pandas (ver os argumentos lá).
+        """
+        This method implements :meth:`obter` in pandas (see the arguments there).
 
         Returns:
             pd.DataFrame: A série, no formato de sempre ou no tidy.
@@ -745,7 +778,8 @@ class INEClient(BaseClient):
     def _metadados_no_idioma(
         self, varcd: str, metadados: Metadados | None, lang: str
     ) -> Metadados:
-        """Devolve a metainformação no idioma dos dados, relendo-a se preciso.
+        """
+        This method returns the metadata in the data's language, reading it again if needed.
 
         Os rótulos dos períodos em ``Dados`` ('Janeiro de 2005' / 'January
         2005') ligam-se aos da metainformação por texto: a passada só serve se
@@ -780,7 +814,8 @@ class INEClient(BaseClient):
         indice_bloco: int,
         rotulo_por_cod: Mapping[str, str],
     ) -> Iterator[dict[str, Any]]:
-        """Pede um bloco de períodos, adaptando-se ao modo aceite pela API.
+        """
+        This method requests a block of periods, adapting to the mode the API accepts.
 
         No primeiro bloco deteta se a API devolve vários períodos por pedido
         (Dim1 por vírgula). Se não, passa a pedir período a período. O modo
@@ -854,7 +889,8 @@ class INEClient(BaseClient):
     # -- Ficheiros e atualização incremental ------------------------------ #
 
     def to_parquet(self, path: str | Path, varcd: str, **kwargs: Any) -> Path:
-        """Obtém a série de um indicador e escreve-a num ficheiro Parquet.
+        """
+        This method fetches an indicator's series and writes it to a Parquet file.
 
         Args:
             path: Ficheiro ``.parquet`` de destino.
@@ -878,7 +914,8 @@ class INEClient(BaseClient):
         include_revisions: bool = True,
         **kwargs: Any,
     ) -> pd.DataFrame:
-        """Obtém só as observações que faltam a uma extração já feita.
+        """
+        This method fetches only the observations missing from an earlier extraction.
 
         Dado o que já foi obtido (um DataFrame ou o caminho de um CSV escrito
         por :meth:`obter`/:meth:`update_csv`), obtém a série atual e devolve só as
@@ -919,7 +956,8 @@ class INEClient(BaseClient):
         return novas
 
     def update_csv(self, path: str | Path, varcd: str, **kwargs: Any) -> pd.DataFrame:
-        """Atualiza um CSV de forma incremental, com as linhas novas e revistas.
+        """
+        This method updates a CSV incrementally, with the new and revised rows.
 
         Na primeira vez (o ficheiro ainda não existe) escreve a série toda; se
         o pedido não trouxer dados, não cria o ficheiro. Nas
@@ -992,7 +1030,8 @@ class INEClient(BaseClient):
 
     @staticmethod
     def _tidy(node: dict[str, Any], md: Metadados) -> pd.DataFrame:
-        """Converte um nó de dados (resposta pindica) num DataFrame tidy.
+        """
+        This method converts a data node (a pindica answer) into a tidy DataFrame.
 
         Args:
             node: Nó com chave ``Dados`` (um pedido).
@@ -1070,7 +1109,8 @@ class INEClient(BaseClient):
 
     @staticmethod
     def _node(txt: str) -> dict[str, Any]:
-        """Descodifica a resposta JSON e devolve o nó (desembrulha lista de 1).
+        """
+        This method decodes the JSON answer and returns the node (unwrapping a one-item list).
 
         O INE responde aos erros com HTTP 200 e um nó
         ``{"Sucesso": {"Falso": [{"Msg": ..., "Cod": ...}]}}``, sem dados (ex.
@@ -1108,7 +1148,8 @@ class INEClient(BaseClient):
 
 
 def _linha_catalogo(conjunto: object) -> dict[str, str] | None:
-    """Extrai o código e a descrição de um conjunto de dados do catálogo.
+    """
+    This function extracts the code and description of a catalogue dataset.
 
     O ``varcd`` vem dos URLs dos recursos (``pindica.jsp?...&varcd=...``) e, na
     falta deles, do ``metainfo_url`` dos campos extra (``.../metax/<varcd>``).
@@ -1157,7 +1198,8 @@ def _linha_catalogo(conjunto: object) -> dict[str, str] | None:
 
 
 def _como_lista(x: object) -> list[Any]:
-    """Normaliza para lista: o INE ora devolve um dict solto, ora uma lista.
+    """
+    This function normalises to a list: INE returns either a bare dict or a list.
 
     Serve também para os códigos de ``dims``: um tuplo ou um conjunto de
     códigos é uma lista de códigos (o conjunto, ordenado, para que o pedido
@@ -1184,7 +1226,8 @@ def _como_lista(x: object) -> list[Any]:
 
 
 def _mensagem_erro_ine(falso: object) -> str:
-    """Monta a mensagem de um ``ValueError`` a partir de uma resposta de erro.
+    """
+    This function builds the message of a ``ValueError`` from an error answer.
 
     Args:
         falso: O valor de ``Sucesso.Falso`` (lista de registos com ``Msg`` e
@@ -1205,7 +1248,8 @@ def _mensagem_erro_ine(falso: object) -> str:
 
 
 def _mesmo_idioma(lido: str | None, pedido: str) -> bool:
-    """Diz se metainformação lida no idioma ``lido`` serve para ``pedido``.
+    """
+    This function tells whether metadata read in language ``lido`` serves ``pedido``.
 
     Args:
         lido: Idioma da metainformação (``Metadados.lang``); None se
@@ -1222,7 +1266,8 @@ def _mesmo_idioma(lido: str | None, pedido: str) -> bool:
 def _por_pedir(
     bloco: Sequence[str], recebidos: set[str], rotulo_por_cod: Mapping[str, str]
 ) -> list[str]:
-    """Os períodos de um bloco que o pedido de teste não trouxe.
+    """
+    This function returns the periods of a block that the test request did not bring.
 
     São os que faltam pedir um a um, por ordem; nenhum período fica de fora.
     Um período sem rótulo na metainformação só se dá por recebido se for o
@@ -1252,7 +1297,8 @@ def _por_pedir(
 
 
 def _validar_dims(dims: Mapping[int, str | Collection[str]] | None) -> None:
-    """Recusa uma dimensão de ``dims`` sem nenhum código.
+    """
+    This function rejects a ``dims`` dimension without any code.
 
     Uma lista vazia seguia como ``Dim3=`` e o servidor devolvia todas as
     categorias (na dimensão 1, não se pedia nenhum período).
@@ -1273,7 +1319,8 @@ def _validar_dims(dims: Mapping[int, str | Collection[str]] | None) -> None:
 
 
 def _juntar(cods: str | Iterable[object]) -> str:
-    """Junta um código ou vários (separados por vírgula), como a API espera.
+    """
+    This function joins one code or several (comma-separated), as the API expects.
 
     Args:
         cods: Um código, ou um iterável de códigos (um conjunto vai ordenado,

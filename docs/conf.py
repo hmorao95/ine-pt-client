@@ -1,10 +1,10 @@
-"""Sphinx configuration for the ine-pt-client documentation site."""
+"""This module configures Sphinx for the ine-pt-client documentation site."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import sys
-from importlib import metadata
-from pathlib import Path
+import sys  # For putting src on the import path
+from importlib import metadata  # For reading the installed package version
+from pathlib import Path  # For locating the src folder
 
 # Import the package from src/ for autodoc.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))

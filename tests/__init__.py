@@ -1,1 +1,1 @@
-"""Test suite for the ine package."""
+"""This module holds the test suite for the ine package."""

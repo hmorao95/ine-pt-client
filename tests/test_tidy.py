@@ -1,32 +1,33 @@
-"""Testes do formato tidy, do polars e do Parquet (``ine.tidy`` e ``INEClient``).
+"""
+This module tests the tidy format, polars and Parquet (``ine.tidy`` and ``INEClient``).
 
 Usam a mesma API simulada de ``tests/test_client.py`` (nunca a rede) e escrevem
 só em ``tmp_path``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-import sys
-from typing import TYPE_CHECKING
+import json  # For editing the fake metadata
+import sys  # For hiding polars from imports
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
-import polars as pl
-import pytest
+import pandas as pd  # For the expected dtypes and values
+import polars as pl  # For checking the polars results
+import pytest  # For fixtures, approx, raises and parametrisation
 
-from ine import INEClient
-from tests import test_client
-from tests.test_client import FakeAPI, _ligar
+from ine import INEClient  # For the client under test
+from tests import test_client  # For patching the fake metadata
+from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from pathlib import Path  # For the temporary Parquet path
 
 COLUNAS_TIDY = ["date", "indicator", "geo", "dim_3", "value", "unit"]
 
 
 @pytest.fixture
 def cliente() -> INEClient:
-    """Cliente sem pausas, ligado à API simulada."""
+    """This function returns a client without pauses, connected to the simulated API."""
     c = INEClient(pausa=0, pausa_lento=0)
     _ligar(c, FakeAPI())
     return c
@@ -38,7 +39,7 @@ def cliente() -> INEClient:
 
 
 def test_tidy_colunas_tipos_e_ordem(cliente: INEClient) -> None:
-    """tidy=True dá exatamente date, dimensões, value e unit, ordenados."""
+    """This function checks that tidy=True gives exactly date, dimensions, value and unit, in order."""
     df = cliente.obter("0011889", tidy=True)
     assert list(df.columns) == COLUNAS_TIDY
     assert df["date"].dtype == "datetime64[ns]"
@@ -59,14 +60,14 @@ def test_tidy_colunas_tipos_e_ordem(cliente: INEClient) -> None:
 
 
 def test_tidy_omissao_nao_muda(cliente: INEClient) -> None:
-    """Sem tidy, as colunas de sempre mantêm-se."""
+    """This function checks that without tidy the usual columns stay."""
     df = cliente.obter("0011889")
     assert "valor" in df.columns
     assert "value" not in df.columns
 
 
 def test_tidy_unidade_em_falta_e_confidencial(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sem UnidadeMedida a unidade fica <NA>; valores confidenciais ficam NaN."""
+    """This function checks that without UnidadeMedida the unit is <NA> and confidential values are NaN."""
     meta = json.loads(test_client._meta_json())
     del meta[0]["UnidadeMedida"]
     monkeypatch.setattr(test_client, "_meta_json", lambda: json.dumps(meta))
@@ -80,7 +81,7 @@ def test_tidy_unidade_em_falta_e_confidencial(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_tidy_sem_periodos(cliente: INEClient) -> None:
-    """Uma janela vazia dá um frame tidy vazio, mas com as colunas certas."""
+    """This function checks that an empty window gives an empty tidy frame, but with the right columns."""
     df = cliente.obter("0011889", inicio="2030-01-01", tidy=True)
     assert df.empty
     assert list(df.columns) == ["date", "indicator", "value", "unit"]
@@ -92,7 +93,7 @@ def test_tidy_sem_periodos(cliente: INEClient) -> None:
 
 
 def test_as_polars(cliente: INEClient) -> None:
-    """as_polars devolve um polars.DataFrame com as mesmas colunas."""
+    """This function checks that as_polars returns a polars.DataFrame with the same columns."""
     df = cliente.obter("0011889", as_polars=True)
     assert isinstance(df, pl.DataFrame)
     assert df.columns == list(cliente.obter("0011889").columns)
@@ -105,7 +106,7 @@ def test_as_polars(cliente: INEClient) -> None:
 def test_as_polars_sem_polars(
     cliente: INEClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Sem polars instalado, a mensagem diz como instalar o extra."""
+    """This function checks that without polars installed the message says how to install the extra."""
     monkeypatch.setitem(sys.modules, "polars", None)
     with pytest.raises(ImportError, match=r"ine-pt-client\[polars\]"):
         cliente.obter("0011889", as_polars=True)
@@ -118,7 +119,7 @@ def test_as_polars_sem_polars(
 
 @pytest.mark.parametrize("tidy", [False, True])
 def test_to_parquet_ida_e_volta(cliente: INEClient, tmp_path: Path, tidy: bool) -> None:
-    """O Parquet relido é igual ao DataFrame obtido."""
+    """This function checks that the Parquet read back equals the DataFrame fetched."""
     destino = cliente.to_parquet(tmp_path / "x.parquet", "0011889", tidy=tidy)
     esperado = cliente.obter("0011889", tidy=tidy)
     pd.testing.assert_frame_equal(pd.read_parquet(destino), esperado)

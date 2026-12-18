@@ -1,56 +1,66 @@
-"""Testes dos registos (logging) do cliente e da CLI.
+"""
+This module tests the logging of the client and the CLI.
 
 Nada aqui toca na rede: os pedidos HTTP são servidos por uma sessão simulada ou
 pela API simulada de ``tests.test_client``, e os ficheiros de registo vão para
 ``tmp_path``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import logging
-from typing import TYPE_CHECKING, Any, ClassVar
+import logging  # For the package logger and its levels
+from typing import (
+    TYPE_CHECKING,  # For imports needed only by the type checker
+    Any,  # For loose fake session types
+    ClassVar,  # For the fake response's class-level headers
+)
 
-import colorlog
-import fire
-import pytest
+import colorlog  # For spotting the coloured console formatter
+import fire  # For running the CLI class through Fire
+import pytest  # For fixtures, log capture and raises checks
 
-from ine import META_URL, INEClient
-from ine.cli import _CLI_HANDLER_FLAG, _Cli, _configure_logging, cli
-from tests.test_client import FakeAPI, _ligar, _meta_json
+from ine import META_URL, INEClient  # For the metadata URL and the client
+from ine.cli import (
+    _CLI_HANDLER_FLAG,  # For spotting the handlers the CLI attached
+    _Cli,  # For running subcommands through Fire
+    _configure_logging,  # For the logging setup under test
+    cli,  # For the command's entry point
+)
+from tests.test_client import FakeAPI, _ligar, _meta_json  # For the simulated INE API
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from pathlib import Path  # For the log file paths
 
 
 class _RespostaFalsa:
-    """Substituto mínimo de :class:`requests.Response`."""
+    """This class is a minimal stand-in for :class:`requests.Response`."""
 
     status_code = 200
     encoding: str | None = None
 
     def __init__(self, texto: str) -> None:
-        """Guarda o corpo da resposta."""
+        """This method stores the response body."""
         self.text = texto
 
     def raise_for_status(self) -> None:
-        """Não falha: a resposta simulada é sempre um sucesso."""
+        """This method does not fail: the simulated response is always a success."""
 
 
 class _SessaoFalsa:
-    """Substituto mínimo de :class:`requests.Session` que serve a metainformação."""
+    """This class is a minimal stand-in for :class:`requests.Session` that serves the metadata."""
 
     headers: ClassVar[dict[str, str]] = {}
 
     @staticmethod
     def get(url: str, **_kwargs: Any) -> _RespostaFalsa:
-        """Devolve a metainformação de exemplo para qualquer pedido."""
+        """This method returns the sample metadata for any request."""
         assert url == META_URL
         return _RespostaFalsa(_meta_json())
 
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
-    """Liga todos os clientes à API simulada e anula as pausas."""
+    """This function connects every client to the simulated API and cancels the pauses."""
     api = FakeAPI()
     monkeypatch.setattr(
         INEClient, "_get", lambda self, url, params: api.get(url, params)
@@ -65,13 +75,13 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAPI:
 
 
 def test_biblioteca_silenciosa_por_omissao() -> None:
-    """Importar o pacote só liga um NullHandler ao logger ``ine``."""
+    """This function checks that importing the package only attaches a NullHandler to the ``ine`` logger."""
     log = logging.getLogger("ine")
     assert any(isinstance(h, logging.NullHandler) for h in log.handlers)
 
 
 def test_pedido_e_estado_http_registados(caplog: pytest.LogCaptureFixture) -> None:
-    """Cada GET regista o endpoint, os parâmetros, o estado HTTP e o tempo."""
+    """This function checks that each GET logs the endpoint, the parameters, the HTTP status and the time."""
     sessao: Any = _SessaoFalsa()
     cliente = INEClient(session=sessao)
     with caplog.at_level(logging.DEBUG, logger="ine"):
@@ -81,7 +91,7 @@ def test_pedido_e_estado_http_registados(caplog: pytest.LogCaptureFixture) -> No
 
 
 def test_obter_regista_blocos_e_resumo(caplog: pytest.LogCaptureFixture) -> None:
-    """``obter`` regista cada bloco em DEBUG e um resumo em INFO."""
+    """This function checks that ``obter`` logs each block at DEBUG and a summary at INFO."""
     cliente = INEClient(pausa=0, pausa_lento=0)
     _ligar(cliente, FakeAPI())
     with caplog.at_level(logging.DEBUG, logger="ine"):
@@ -92,7 +102,7 @@ def test_obter_regista_blocos_e_resumo(caplog: pytest.LogCaptureFixture) -> None
 
 
 def test_obter_modo_lento_conta_pedidos(caplog: pytest.LogCaptureFixture) -> None:
-    """No modo período a período, o resumo conta todos os pedidos feitos."""
+    """This function checks that in period-by-period mode the summary counts every request made."""
     cliente = INEClient(pausa=0, pausa_lento=0)
     _ligar(cliente, FakeAPI(modo_lento=True))
     with caplog.at_level(logging.INFO, logger="ine"):
@@ -105,7 +115,7 @@ def test_obter_modo_lento_conta_pedidos(caplog: pytest.LogCaptureFixture) -> Non
 def test_pausas_registadas(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """As pausas entre pedidos aparecem em DEBUG (e não se dorme no teste)."""
+    """This function checks that the pauses between requests appear at DEBUG (and the test does not sleep)."""
     pausas: list[float] = []
     monkeypatch.setattr("ine.client.time.sleep", pausas.append)
     cliente = INEClient(pausa=0.5, pausa_lento=1.5)
@@ -122,13 +132,13 @@ def test_pausas_registadas(
 
 
 def test_configure_logging_rejeita_nivel_desconhecido() -> None:
-    """Um nível mal escrito é um erro claro, não um valor por omissão silencioso."""
+    """This function checks that a misspelt level is a clear error, not a silent default."""
     with pytest.raises(ValueError, match="log_level tem de ser um de"):
         _configure_logging("alto")
 
 
 def test_configure_logging_nao_acumula_handlers() -> None:
-    """Reconfigurar substitui os handlers da CLI em vez de juntar mais."""
+    """This function checks that reconfiguring replaces the CLI's handlers instead of adding more."""
     _configure_logging("INFO")
     _configure_logging("DEBUG")
     log = logging.getLogger("ine")
@@ -140,7 +150,7 @@ def test_configure_logging_nao_acumula_handlers() -> None:
 def test_configure_logging_consola_vai_para_stderr(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Os registos da consola vão para stderr, para que stdout se possa encadear."""
+    """This function checks that the console logs go to stderr, so that stdout can be piped."""
     _configure_logging("INFO")
     logging.getLogger("ine").info("olá do registo")
     capturado = capsys.readouterr()
@@ -149,7 +159,7 @@ def test_configure_logging_consola_vai_para_stderr(
 
 
 def test_configure_logging_ficheiro_recebe_debug(tmp_path: Path) -> None:
-    """O ficheiro recebe DEBUG mesmo quando a consola está mais calada."""
+    """This function checks that the file gets DEBUG even when the console is quieter."""
     ficheiro = tmp_path / "ine.log"
     _configure_logging("WARNING", str(ficheiro))
     logging.getLogger("ine").debug("pormenor para o ficheiro")
@@ -165,7 +175,7 @@ def test_configure_logging_ficheiro_recebe_debug(tmp_path: Path) -> None:
 def test_cli_mostra_info_por_omissao(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Por omissão (INFO, como antes) o resumo aparece em stderr, não em stdout."""
+    """This function checks that by default (INFO, as before) the summary appears on stderr, not stdout."""
     cli(["obter", "0011889"])
     capturado = capsys.readouterr()
     assert "obtidas 6 linhas" in capturado.err
@@ -177,7 +187,7 @@ def test_cli_mostra_info_por_omissao(
 def test_cli_log_level_warning_cala_a_consola(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--log-level warning`` cala as linhas INFO."""
+    """This function checks that ``--log-level warning`` silences the INFO lines."""
     cli(["obter", "0011889", "--log-level", "warning"])
     assert "obtidas" not in capsys.readouterr().err
 
@@ -190,7 +200,7 @@ def test_cli_log_level_warning_cala_a_consola(
     ],
 )
 def test_cli_log_level_antes_ou_depois(comando: list[str], fake: FakeAPI) -> None:
-    """``--log-level`` funciona antes ou depois do subcomando."""
+    """This function checks that ``--log-level`` works before or after the subcommand."""
     saida = fire.Fire(_Cli, command=comando)
     assert saida == "Índice de produção industrial"
     assert logging.getLogger("ine").level == logging.DEBUG
@@ -199,14 +209,14 @@ def test_cli_log_level_antes_ou_depois(comando: list[str], fake: FakeAPI) -> Non
 def test_cli_forma_antiga_aceita_log_level(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A forma antiga ``ine VARCD ...`` também aceita as opções de registo."""
+    """This function checks that the old ``ine VARCD ...`` form also accepts the logging options."""
     cli(["0011889", "--log-level", "error"])
     assert "varcd: 0011889" in capsys.readouterr().out
     assert logging.getLogger("ine").level == logging.ERROR
 
 
 def test_cli_log_file_recebe_debug(fake: FakeAPI, tmp_path: Path) -> None:
-    """``--log-file`` acumula o registo completo, incluindo a escrita do ficheiro."""
+    """This function checks that ``--log-file`` collects the full log, including the file writing."""
     ficheiro = tmp_path / "ine.log"
     saida = tmp_path / "ipi.csv"
     cli(["obter", "0011889", "--out", str(saida), "--log-file", str(ficheiro)])
@@ -218,7 +228,7 @@ def test_cli_log_file_recebe_debug(fake: FakeAPI, tmp_path: Path) -> None:
 def test_cli_log_file_sem_pasta_vai_para_outputs(
     fake: FakeAPI, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Um nome de ficheiro de registo sem pasta é escrito em ``outputs/``."""
+    """This function checks that a log file name without a folder is written to ``outputs/``."""
     monkeypatch.chdir(tmp_path)
     cli(["titulo", "0011889", "--log-file", "ine.log"])
     assert (tmp_path / "outputs" / "ine.log").exists()
@@ -227,7 +237,7 @@ def test_cli_log_file_sem_pasta_vai_para_outputs(
 def test_main_escreve_traceback_no_log_file(
     fake: FakeAPI, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Num erro esperado, a consola mostra uma linha e o ficheiro o traceback."""
+    """This function checks that on an expected error the console shows one line and the file the traceback."""
     ficheiro = tmp_path / "ine.log"
     destino = str(tmp_path / "x.txt")
     with pytest.raises(SystemExit):
@@ -239,7 +249,7 @@ def test_main_escreve_traceback_no_log_file(
 
 
 def test_main_rejeita_nivel_desconhecido(capsys: pytest.CaptureFixture[str]) -> None:
-    """Um ``--log-level`` inválido dá uma linha de erro e código de saída 1."""
+    """This function checks that an invalid ``--log-level`` gives an error line and exit code 1."""
     with pytest.raises(SystemExit) as exc:
         cli(["titulo", "0011889", "--log-level", "alto"])
     assert exc.value.code == 1
@@ -247,7 +257,7 @@ def test_main_rejeita_nivel_desconhecido(capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_ficheiro_de_registo_sem_cores(tmp_path: Path) -> None:
-    """Um traceback colorido na consola chega sem códigos ANSI ao ficheiro."""
+    """This function checks that a coloured traceback on the console reaches the file without ANSI codes."""
     ficheiro = tmp_path / "cor.log"
     _configure_logging("DEBUG", str(ficheiro))
     log = logging.getLogger("ine")

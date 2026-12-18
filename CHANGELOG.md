@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every import carries a comment on what the module uses it for, and every
+  docstring summary starts with "This module", "This class", "This method" or
+  "This function".
 - The catalogue's (dados.gov.pt) request budget is declared as a host entry
   of wrapkit 0.9's `rate_limits` table, picked by each request's URL,
   instead of a throttle built in the constructor and chosen by a

@@ -1,21 +1,22 @@
-"""Atualização incremental de uma extração (``new_observations``, ``update_csv``).
+"""
+This module updates an extraction incrementally (``new_observations``, ``update_csv``).
 
 Auxiliares sem pedidos HTTP: a chave de cada linha, a leitura da extração
 anterior e a seleção das linhas novas ou revistas.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING
+from pathlib import Path  # For telling a CSV path from a DataFrame
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
-from wrapkit.incremental import key_strings
+import pandas as pd  # For reading and comparing the extractions
+from wrapkit.incremental import key_strings  # For turning key columns into text
 
-from ine.tidy import _TIDY_DATA, _TIDY_UNIDADE, _TIDY_VALOR
+from ine.tidy import _TIDY_DATA, _TIDY_UNIDADE, _TIDY_VALOR  # For the tidy column names
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable  # For the column lists in annotations
 
 # Colunas que são medidas (comparadas para detetar revisões), não chave.
 _COLUNAS_VALOR = ("valor", "sinal_conv", "sinal_conv_desc", _TIDY_VALOR, _TIDY_UNIDADE)
@@ -28,7 +29,8 @@ _COLUNAS_TEMPO = ("periodo_cod", _TIDY_DATA)
 
 
 def _colunas_chave(df: pd.DataFrame) -> list[str]:
-    """Devolve as colunas que identificam uma linha (a chave do upsert).
+    """
+    This function returns the columns that identify a row (the upsert key).
 
     Tudo o que não é medida, rótulo (``*_t``, ``indicador``, ...) nem a data
     derivada ``periodo``. No formato tidy, as dimensões e ``date``.
@@ -49,7 +51,8 @@ def _colunas_chave(df: pd.DataFrame) -> list[str]:
 
 
 def _ordem_chave(chave: list[str]) -> list[str]:
-    """Ordena as colunas da chave com as temporais no fim (dimensões, depois data).
+    """
+    This function orders the key columns with the time ones last (dimensions, then date).
 
     Args:
         chave: As colunas da chave.
@@ -62,7 +65,8 @@ def _ordem_chave(chave: list[str]) -> list[str]:
 
 
 def _chave_em_texto(df: pd.DataFrame, chave: list[str]) -> pd.DataFrame:
-    """Copia ``df`` com as colunas da chave em texto (``date`` fica data).
+    """
+    This function copies ``df`` with the key columns as text (``date`` stays a date).
 
     Um CSV relido muda os tipos (``"01"`` passa a ``1``); comparar a chave em
     texto dos dois lados evita falsas diferenças.
@@ -89,7 +93,8 @@ def _chave_em_texto(df: pd.DataFrame, chave: list[str]) -> pd.DataFrame:
 def _ler_existente(
     existing: pd.DataFrame | str | Path, fresco: pd.DataFrame, chave: list[str]
 ) -> pd.DataFrame:
-    """Normaliza a extração anterior (DataFrame ou CSV) para comparar com a fresca.
+    """
+    This function normalises the earlier extraction (DataFrame or CSV) to compare it with the fresh one.
 
     Lê a chave como texto (para não perder zeros à esquerda) e volta a dar às
     colunas de datas, números e texto os tipos da extração fresca.
@@ -130,7 +135,8 @@ def _ler_existente(
 
 
 def _ordem_colunas(fresca: Iterable[object], guardada: Iterable[object]) -> list[str]:
-    """Ordem das colunas do CSV atualizado: a da extração fresca, mais as antigas.
+    """
+    This function returns the updated CSV's column order: the fresh extraction's, plus the old ones.
 
     Uma coluna que só a extração guardada tem (ex. um ``sinal_conv`` que o INE
     deixou de enviar) entra antes da primeira medida numérica (``valor`` ou
@@ -150,7 +156,8 @@ def _ordem_colunas(fresca: Iterable[object], guardada: Iterable[object]) -> list
 
 
 def _iguais(a: pd.Series, b: pd.Series, *, numerico: bool = True) -> pd.Series:
-    """Compara duas colunas elemento a elemento; dois vazios contam como iguais.
+    """
+    This function compares two columns element by element; two blanks count as equal.
 
     Args:
         a: Valores frescos.
@@ -183,7 +190,8 @@ def _selecionar_novas(
     *,
     include_revisions: bool = True,
 ) -> pd.DataFrame:
-    """Devolve as linhas de ``fresco`` novas (ou revistas) face a ``anterior``.
+    """
+    This function returns the rows of ``fresco`` that are new (or revised) against ``anterior``.
 
     Uma linha é nova se a sua chave não estiver em ``anterior``; é revista se a
     chave existir mas alguma medida (valor, sinal de convenção, unidade) for

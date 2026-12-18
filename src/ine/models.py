@@ -1,20 +1,20 @@
-"""Classes de dados da metainformação de um indicador do INE."""
+"""This module defines the data classes for an INE indicator's metadata."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass  # For the metadata data classes
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-from ine.periods import parse_periodo
+from ine.periods import parse_periodo  # For a category's period date
 
 if TYPE_CHECKING:
-    import pandas as pd
-    from pandas.api.typing import NaTType
+    import pandas as pd  # For the Timestamp return type
+    from pandas.api.typing import NaTType  # For the NaT return type
 
 
 @dataclass(frozen=True)
 class Categoria:
-    """Uma categoria de uma dimensão de um indicador."""
+    """This class is one category of an indicator's dimension."""
 
     dim_num: int
     codigo: str
@@ -24,13 +24,13 @@ class Categoria:
 
     @property
     def data(self) -> pd.Timestamp | NaTType:
-        """Data da categoria, quando ela representa um período (dimensão 1)."""
+        """This method returns the category's date, when it stands for a period (dimension 1)."""
         return parse_periodo(self.codigo, self.ordem)
 
 
 @dataclass
 class Dimensao:
-    """Uma dimensão de um indicador e as suas categorias."""
+    """This class is one dimension of an indicator and its categories."""
 
     num: int
     descricao: str
@@ -38,11 +38,12 @@ class Dimensao:
 
     @property
     def codigos(self) -> list[str]:
-        """Códigos das categorias, pela ordem em que estão guardadas."""
+        """This method returns the category codes, in the order they are stored."""
         return [c.codigo for c in self.categorias]
 
     def por_codigo(self) -> dict[str, Categoria]:
-        """Mapa código -> categoria.
+        """
+        This method returns a code -> category map.
 
         Returns:
             dict[str, Categoria]: Cada categoria indexada pelo seu código.
@@ -50,7 +51,8 @@ class Dimensao:
         return {c.codigo: c for c in self.categorias}
 
     def por_descricao(self) -> dict[str, Categoria]:
-        """Mapa descrição -> categoria (útil para ligar o rótulo de ``Dados``).
+        """
+        This method returns a description -> category map (useful to link the ``Dados`` label).
 
         Returns:
             dict[str, Categoria]: Cada categoria indexada pela sua descrição.
@@ -60,7 +62,7 @@ class Dimensao:
 
 @dataclass
 class Metadados:
-    """Metainformação de um indicador do INE."""
+    """This class is the metadata of an INE indicator."""
 
     varcd: str
     nome: str
@@ -77,7 +79,8 @@ class Metadados:
     lang: str | None = None
 
     def dimensao(self, num: int) -> Dimensao | None:
-        """Devolve a dimensão com o número dado.
+        """
+        This method returns the dimension with the given number.
 
         Args:
             num: Número da dimensão (1 é sempre o tempo).
@@ -92,5 +95,5 @@ class Metadados:
 
     @property
     def dim_tempo(self) -> Dimensao | None:
-        """A dimensão temporal (número 1), por convenção do INE."""
+        """This method returns the time dimension (number 1), by INE's convention."""
         return self.dimensao(1)

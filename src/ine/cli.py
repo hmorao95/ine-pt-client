@@ -1,4 +1,5 @@
-"""Interface de linha de comandos do pacote :mod:`ine`, gerada com python-fire.
+"""
+This module provides the command-line interface of the :mod:`ine` package, built with python-fire.
 
 Cada método público de :class:`_Cli` é um subcomando. As tabelas são devolvidas
 como texto (o Fire imprime-as); a escrita para ficheiro devolve uma linha de
@@ -22,22 +23,33 @@ A forma antiga (sem subcomando), ``ine 0011889 [--dados] [--inicio ...]``,
 continua a funcionar: é encaminhada para ``inspecionar``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import sys
-from collections.abc import Mapping
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+import sys  # For the standard streams and the command-line arguments
+from collections.abc import Mapping  # For checking that --dims is a mapping
+from pathlib import Path  # For the output file paths
+from typing import TYPE_CHECKING, Any  # For type-only imports and loose Fire values
 
-import pandas as pd
-import requests
-from wrapkit.cli import as_text, literal_keeping_codes, resolve_out, run, set_parse_fns
-from wrapkit.log import LOG_LEVELS, PlainFormatter, configure_logging, package_logger
+import pandas as pd  # For the tables shown and written
+import requests  # For the HTTP errors the CLI reports
+from wrapkit.cli import (
+    as_text,  # For the text-or-None argument parser
+    literal_keeping_codes,  # For parsing Fire arguments with leading-zero codes kept
+    resolve_out,  # For sending bare file names to outputs/
+    run,  # For running the Fire CLI with one-line errors
+    set_parse_fns,  # For keeping codes as text in the subcommands
+)
+from wrapkit.log import (
+    LOG_LEVELS,  # For the accepted log level names
+    PlainFormatter,  # For the colourless log file formatter
+    configure_logging,  # For attaching the console and file handlers
+    package_logger,  # For the package's logger
+)
 
-from ine.client import DEFAULT_LANG, INEClient
+from ine.client import DEFAULT_LANG, INEClient  # For the default language and client
 
 if TYPE_CHECKING:
-    from ine.models import Metadados
+    from ine.models import Metadados  # For the metadata type in annotations
 
 # Quantas categorias mostrar por dimensão não temporal antes de abreviar.
 _MAX_CATEGORIAS = 8
@@ -74,7 +86,8 @@ _PlainFormatter = PlainFormatter
 
 
 def _configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
-    """Liga ao logger do pacote o handler da consola (e, se pedido, o de ficheiro).
+    """
+    This function attaches the console handler (and, if asked, the file handler) to the package logger.
 
     Só a linha de comandos chama esta função; a biblioteca nunca configura o
     logging. A consola recebe registos coloridos em stderr, para que stdout fique
@@ -103,7 +116,8 @@ def _configure_logging(level: str = "INFO", log_file: str | None = None) -> None
 
 
 def _resumo(md: Metadados) -> str:
-    """Formata a metainformação de um indicador como texto legível.
+    """
+    This function formats an indicator's metadata as readable text.
 
     Args:
         md (Metadados): Metainformação já lida.
@@ -129,7 +143,8 @@ def _resumo(md: Metadados) -> str:
 
 
 def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] | None:
-    """Converte os filtros de dimensão vindos do Fire para o formato do cliente.
+    """
+    This function converts the dimension filters coming from Fire to the client's format.
 
     O Fire interpreta valores como literais Python, por isso um código como
     ``17`` chega como inteiro. O cliente espera códigos em texto. Uma lista,
@@ -162,7 +177,8 @@ def _normalizar_dims(dims: dict[Any, Any] | None) -> dict[int, str | list[str]] 
 
 
 def _codigos_em_texto(cods: object) -> str | list[str]:
-    """Passa a texto um código, ou cada código de uma coleção.
+    """
+    This function turns a code, or each code in a collection, into text.
 
     Args:
         cods (object): Um código, ou uma lista, tuplo ou conjunto de códigos.
@@ -183,7 +199,8 @@ _texto_ou_none = as_text
 
 
 class _Cli:
-    """Fachada de linha de comandos sobre :class:`INEClient`, exposta pelo Fire.
+    """
+    This class is the command-line facade over :class:`INEClient`, exposed through Fire.
 
     Os parâmetros de ``__init__`` são opções globais, aceites com qualquer
     subcomando (antes ou depois dele): ``--lang``, ``--log-level`` e
@@ -204,7 +221,8 @@ class _Cli:
         log_level: str = "INFO",
         log_file: str | None = None,
     ) -> None:
-        """Configura os registos e cria o cliente.
+        """
+        This method configures logging and creates the client.
 
         Os testes substituem ``_ine`` por um cliente simulado.
         """
@@ -215,7 +233,8 @@ class _Cli:
 
     @staticmethod
     def _resolve_out(path: str) -> Path:
-        """Encaminha um nome de ficheiro sem pasta para ``outputs/``.
+        """
+        This method sends a file name without a folder to ``outputs/``.
 
         Args:
             path (str): Caminho indicado pelo utilizador.
@@ -226,7 +245,8 @@ class _Cli:
         return Path(resolve_out(path))
 
     def procurar(self, termo: str, max_resultados: int = 20) -> str:
-        """Procura indicadores por texto e mostra os códigos (via dados.gov.pt).
+        """
+        This method searches indicators by text and shows their codes (via dados.gov.pt).
 
         Não faz pedidos ao INE: pesquisa o catálogo nacional de dados abertos,
         onde o INE publica cada indicador. Use aspas à volta de um termo com
@@ -246,7 +266,8 @@ class _Cli:
         return df[["varcd", "ultimo_periodo", "nome"]].to_string(index=False)
 
     def metadados(self, varcd: str) -> str:
-        """Mostra a metainformação de um indicador (dimensões e categorias).
+        """
+        This method shows an indicator's metadata (dimensions and categories).
 
         Args:
             varcd (str): Código do indicador (ex. 0011889).
@@ -257,7 +278,8 @@ class _Cli:
         return _resumo(self._ine.metadados(str(varcd)))
 
     def periodos(self, varcd: str) -> str:
-        """Lista os períodos do indicador, por ordem cronológica.
+        """
+        This method lists the indicator's periods in chronological order.
 
         Args:
             varcd (str): Código do indicador.
@@ -276,7 +298,8 @@ class _Cli:
         return tabela.to_string(index=False)
 
     def titulo(self, varcd: str) -> str:
-        """Mostra o nome do indicador.
+        """
+        This method shows the indicator's name.
 
         Args:
             varcd (str): Código do indicador.
@@ -295,7 +318,8 @@ class _Cli:
         out: str | None = None,
         tidy: bool = False,
     ) -> str:
-        """Obtém a série de um indicador; mostra-a ou escreve-a em CSV/JSON/Parquet.
+        """
+        This method fetches an indicator's series; it shows it or writes it to CSV/JSON/Parquet.
 
         Args:
             varcd (str): Código do indicador.
@@ -331,7 +355,8 @@ class _Cli:
         fim: str | None = None,
         tidy: bool = False,
     ) -> str:
-        """Obtém a série de um indicador e escreve-a num ficheiro Parquet.
+        """
+        This method fetches an indicator's series and writes it to a Parquet file.
 
         Args:
             path (str): Ficheiro ``.parquet``; um nome sem pasta vai para ``outputs/``.
@@ -364,7 +389,8 @@ class _Cli:
         fim: str | None = None,
         tidy: bool = False,
     ) -> str:
-        """Atualiza um CSV de forma incremental (linhas novas e revistas).
+        """
+        This method updates a CSV incrementally (new and revised rows).
 
         Args:
             path (str): CSV a criar ou atualizar; um nome sem pasta vai para
@@ -398,7 +424,8 @@ class _Cli:
         inicio: str | None = None,
         fim: str | None = None,
     ) -> str:
-        """Mostra a metainformação e, se pedido, uma amostra dos dados.
+        """
+        This method shows the metadata and, if asked, a sample of the data.
 
         É o comportamento da CLI anterior (``ine VARCD [--dados] ...``).
 
@@ -427,7 +454,8 @@ class _Cli:
 
 
 def _escrever(df: pd.DataFrame, destino: Path) -> str:
-    """Escreve um DataFrame em CSV, JSON ou Parquet, conforme a extensão.
+    """
+    This function writes a DataFrame to CSV, JSON or Parquet, according to the extension.
 
     Args:
         df (pd.DataFrame): Os dados a escrever.
@@ -457,7 +485,8 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
 
 
 def _codigo_texto(valor: str) -> str:
-    """Devolve um código tal como foi escrito, sem um par de aspas à volta.
+    """
+    This function returns a code as it was written, without a pair of quotes around it.
 
     É a função de interpretação do Fire para ``varcd``. O interpretador do Fire
     converteria o texto num literal Python; esta mantém-no como texto. A forma
@@ -491,7 +520,8 @@ _PARAMETROS_CODIGO = {"varcd": _codigo_texto, "dims": _literal_com_codigos}
 
 
 def _manter_codigos_em_texto() -> None:
-    """Faz a CLI passar os códigos tal como foram escritos.
+    """
+    This function makes the CLI pass the codes on as they were written.
 
     Regista no Fire (``fire.decorators.SetParseFns``) a função de
     :data:`_PARAMETROS_CODIGO` para cada parâmetro de código, em todos os
@@ -504,7 +534,8 @@ def _manter_codigos_em_texto() -> None:
 
 
 def _saidas_utf8() -> None:
-    """Escreve UTF-8 em stdout e stderr quando são um ficheiro ou um pipe.
+    """
+    This function writes UTF-8 to stdout and stderr when they are a file or a pipe.
 
     No Windows, o Python escreve num pipe ou num ficheiro na página de código
     ANSI (cp1252): um rótulo fora dela (``CO₂``) dava ``'charmap' codec can't
@@ -529,7 +560,8 @@ def _saidas_utf8() -> None:
 
 
 def cli(argv: list[str] | None = None) -> None:
-    """Ponto de entrada do comando ``ine`` (CLI gerada pelo Fire).
+    """
+    This function is the entry point of the ``ine`` command (the CLI built by Fire).
 
     Args:
         argv (list[str] | None): Argumentos; se None, usa ``sys.argv[1:]``.

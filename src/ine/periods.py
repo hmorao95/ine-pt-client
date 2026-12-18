@@ -1,23 +1,24 @@
-"""Interpretação dos períodos do INE (códigos, rótulos e limites), sem pedidos HTTP.
+"""
+This module interprets INE's periods (codes, labels and limits), with no HTTP requests.
 
 :func:`parse_periodo` converte um código ou rótulo de período numa data; os
 auxiliares ``_inicio_do_periodo`` e ``_fim_do_periodo`` convertem os limites
 ``inicio`` e ``fim`` de :meth:`ine.client.INEClient.obter`.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re
-from typing import TYPE_CHECKING
+import re  # For the period code and label patterns
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
+import pandas as pd  # For the period dates as Timestamps
 
-from ine.parsing import sem_acentos
+from ine.parsing import sem_acentos  # For matching month names without accents
 
 if TYPE_CHECKING:
-    from datetime import date
+    from datetime import date  # For date limits in annotations
 
-    from pandas.api.typing import NaTType
+    from pandas.api.typing import NaTType  # For the NaT return type
 
 _ORD_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")  # categ_ord: AAAAMMDD
 _CODIGO_MES_RE = re.compile(r"(\d{4})\D(\d{2})")  # ex. 2019-03
@@ -79,7 +80,8 @@ _MESES_ANO = 12
 # Cascata de interpretações por ordem de prioridade: os vários retornos são o desenho.
 # ruff: ignore[complex-structure, too-many-return-statements, too-many-branches]
 def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaTType:
-    """Converte uma chave temporal do INE numa data (primeiro dia do período).
+    """
+    This function converts an INE time key into a date (the period's first day).
 
     Usa primeiro ``categ_ord`` (AAAAMMDD), quando disponível, por ser inequívoco.
     Caso contrário interpreta o código ou o rótulo, aceitando dados anuais,
@@ -157,7 +159,8 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
 
 
 def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
-    """Converte o limite ``inicio`` no primeiro dia do período que indica.
+    """
+    This function converts the ``inicio`` limit into the first day of the period it names.
 
     É ``pd.Timestamp(valor)``, exceto para um mês em seis algarismos
     (``200502`` ou o inteiro que o Fire produz de ``--inicio 200502``), que o
@@ -183,7 +186,8 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
 
 
 def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
-    """Converte o limite ``fim`` no último dia do período que indica (inclusive).
+    """
+    This function converts the ``fim`` limit into the last day of the period it names (inclusive).
 
     Um limite é um período e os dois extremos são inclusivos: ``fim`` dado ao
     ano, trimestre ou mês cobre o período inteiro, até ao seu último dia

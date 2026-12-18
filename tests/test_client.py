@@ -1,4 +1,5 @@
-"""Testes do cliente genérico do INE (``ine.client``).
+"""
+This module tests INE's generic client (``ine.client``).
 
 Os testes principais não tocam na rede: simulam as respostas da API ao nível de
 ``INEClient._get``, com JSON no formato real (observado em ``pindica.jsp`` e
@@ -6,38 +7,42 @@ Os testes principais não tocam na rede: simulam as respostas da API ao nível d
 ``live`` e excluído por omissão (corre com ``uv run pytest -m live``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-from typing import TYPE_CHECKING, Any
+import json  # For building and reading the fake JSON answers
+from typing import TYPE_CHECKING, Any  # For type-only imports and loose JSON types
 
-import pandas as pd
-import pytest
-import requests
-from wrapkit.http import RateLimitError, RetryPolicy, Throttle
+import pandas as pd  # For the expected timestamps and frames
+import pytest  # For fixtures, raises checks and parametrisation
+import requests  # For the HTTP errors the fake responses raise
+from wrapkit.http import (
+    RateLimitError,  # For the too-fast interval error
+    RetryPolicy,  # For disabling retries
+    Throttle,  # For the shared per-host throttle state
+)
 
 from ine import (
-    BASE_URL,
-    CATALOGO_URL,
-    LIMITE_CATALOGO,
-    LIMITE_INE,
-    META_URL,
-    INEClient,
+    BASE_URL,  # For matching data requests
+    CATALOGO_URL,  # For matching catalogue requests
+    LIMITE_CATALOGO,  # For checking the catalogue's rate limit
+    LIMITE_INE,  # For checking INE's rate limit
+    META_URL,  # For matching metadata requests
+    INEClient,  # For the client under test
 )
 from ine.client import (
-    CATALOGO_ORG_INE,
-    _blocos,
-    _como_lista,
-    _juntar,
-    _linha_catalogo,
-    _mensagem_erro_ine,
-    _por_pedir,
+    CATALOGO_ORG_INE,  # For checking the catalogue organisation filter
+    _blocos,  # For the block splitter
+    _como_lista,  # For the list normaliser
+    _juntar,  # For the code joiner
+    _linha_catalogo,  # For the catalogue row parser
+    _mensagem_erro_ine,  # For the error message builder
+    _por_pedir,  # For the periods-still-to-request helper
 )
 
 if TYPE_CHECKING:
     from ine import (
-        Dimensao,
-        Metadados,
+        Dimensao,  # For the dimension type in annotations
+        Metadados,  # For the metadata type in annotations
     )
 
 # --------------------------------------------------------------------------- #
@@ -66,7 +71,7 @@ _VALORES = {
 
 
 def _meta_json() -> str:
-    """Metainformação de exemplo: 3 dimensões (tempo, geografia, CAE)."""
+    """This function returns sample metadata: 3 dimensions (time, geography, CAE)."""
     categoria_dim = {}
     for cod, rot, ordem in PERIODOS:
         categoria_dim[f"Dim_Num1_{cod}"] = [
@@ -129,7 +134,7 @@ def _conjunto(
     metax: str | None = None,
     descricao: str | None = None,
 ) -> dict[str, Any]:
-    """Um conjunto de dados do INE no formato da API udata de dados.gov.pt."""
+    """This function returns an INE dataset in the format of the dados.gov.pt udata API."""
     recursos = []
     if varcd is not None:
         recursos = [
@@ -175,7 +180,8 @@ CATALOGO = {
 
 
 class FakeAPI:
-    """Simula ``pindica``/``pindicaMeta`` e o catálogo, registando os pedidos.
+    """
+    This class simulates ``pindica``/``pindicaMeta`` and the catalogue, recording the requests.
 
     Args:
         modo_lento: Se True, devolve só um período por pedido (força o modo
@@ -184,14 +190,14 @@ class FakeAPI:
     """
 
     def __init__(self, modo_lento: bool = False, confidencial: bool = False) -> None:
-        """Guarda o modo de simulação e começa sem pedidos registados."""
+        """This method stores the simulation mode and starts with no recorded requests."""
         self.modo_lento = modo_lento
         self.confidencial = confidencial
         self.chamadas: list[dict[str, Any]] = []  # params de cada pedido a BASE_URL
         self.pesquisas: list[dict[str, Any]] = []  # params de cada pedido ao catálogo
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como a API real a um pedido de metainformação ou de dados."""
+        """This method answers a metadata or data request as the real API does."""
         if url == META_URL:
             return _meta_json()
         if url == CATALOGO_URL:
@@ -257,18 +263,18 @@ class FakeAPI:
 
 @pytest.fixture
 def cliente() -> INEClient:
-    """Cliente com pausas a zero (não dorme nos testes)."""
+    """This function returns a client with zero pauses (it does not sleep in the tests)."""
     return INEClient(pausa=0, pausa_lento=0)
 
 
 def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
-    """Liga o cliente à API simulada, substituindo o acesso HTTP."""
+    """This function connects the client to the simulated API, replacing the HTTP access."""
     # Substituir o método na instância é o objetivo deste duplo de teste.
     cliente._get = fake.get  # type: ignore[method-assign]
 
 
 def _dim(md: Metadados, num: int) -> Dimensao:
-    """Devolve a dimensão ``num``, falhando o teste se não existir."""
+    """This function returns dimension ``num``, failing the test if it does not exist."""
     dim = md.dimensao(num)
     assert dim is not None
     return dim
@@ -280,13 +286,13 @@ def _dim(md: Metadados, num: int) -> Dimensao:
 
 
 def test_blocos() -> None:
-    """Divide em blocos consecutivos, com o último possivelmente mais curto."""
+    """This function checks that a sequence splits into consecutive blocks, the last possibly shorter."""
     assert list(_blocos([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]]
     assert list(_blocos([], 3)) == []
 
 
 def test_como_lista() -> None:
-    """Normaliza None, um dict solto ou uma lista para lista."""
+    """This function checks that None, a bare dict or a list normalise to a list."""
     assert _como_lista(None) == []
     assert _como_lista({"a": 1}) == [{"a": 1}]  # dict solto -> lista de um
     assert _como_lista([1, 2]) == [1, 2]
@@ -298,7 +304,7 @@ def test_como_lista() -> None:
 
 
 def test_juntar() -> None:
-    """Junta códigos separados por vírgula, como a API espera."""
+    """This function checks that codes are joined with commas, as the API expects."""
     assert _juntar("17") == "17"
     assert _juntar(["17", "20"]) == "17,20"
     assert _juntar([17, 20]) == "17,20"
@@ -317,7 +323,7 @@ def test_juntar() -> None:
 
 
 def test_metadados_parsing(cliente: INEClient) -> None:
-    """Lê atributos e dimensões; o tempo vem ordenado cronologicamente."""
+    """This function checks that attributes and dimensions are read and time comes in chronological order."""
     _ligar(cliente, FakeAPI())
     md = cliente.metadados("0011889")
     assert md.varcd == "0011889"
@@ -335,7 +341,7 @@ def test_metadados_parsing(cliente: INEClient) -> None:
 def test_metadados_aceita_blocos_soltos(
     cliente: INEClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A API por vezes devolve Descricao_Dim/Categoria_Dim como dict e não lista."""
+    """This function checks that Descricao_Dim/Categoria_Dim are read when the API returns them as a dict, not a list."""
     node = json.loads(_meta_json())[0]
     node["Dimensoes"]["Descricao_Dim"] = node["Dimensoes"]["Descricao_Dim"][
         0
@@ -352,7 +358,7 @@ def test_metadados_aceita_blocos_soltos(
 
 
 def test_periodos_e_titulo(cliente: INEClient) -> None:
-    """Os atalhos periodos() e titulo() assentam na metainformação."""
+    """This function checks that the periodos() and titulo() shortcuts rest on the metadata."""
     _ligar(cliente, FakeAPI())
     per = cliente.periodos("0011889")
     assert [c.codigo for c in per] == COD_ORDENADO
@@ -365,7 +371,7 @@ def test_periodos_e_titulo(cliente: INEClient) -> None:
 
 
 def test_obter_multi_mode(cliente: INEClient) -> None:
-    """Com vários períodos por pedido, a série vem num só pedido."""
+    """This function checks that with several periods per request the series comes in a single request."""
     fake = FakeAPI(modo_lento=False)
     _ligar(cliente, fake)
     df = cliente.obter("0011889")
@@ -392,7 +398,7 @@ def test_obter_multi_mode(cliente: INEClient) -> None:
 
 
 def test_obter_modo_lento(cliente: INEClient) -> None:
-    """Se a API só der um período por pedido, obtém-se a série toda na mesma."""
+    """This function checks that the whole series is still fetched if the API gives only one period per request."""
     fake = FakeAPI(modo_lento=True)
     _ligar(cliente, fake)
     df = cliente.obter("0011889")
@@ -403,10 +409,10 @@ def test_obter_modo_lento(cliente: INEClient) -> None:
 
 
 class FakeAPISoUltimo(FakeAPI):
-    """Como ``FakeAPI`` (vários períodos por pedido), mas só março tem dados."""
+    """This class is like ``FakeAPI`` (several periods per request), but only March has data."""
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como ``FakeAPI``, sem os períodos anteriores a março."""
+        """This method answers like ``FakeAPI``, without the periods before March."""
         txt = super().get(url, params)
         if url == META_URL:
             return txt
@@ -418,7 +424,7 @@ class FakeAPISoUltimo(FakeAPI):
 
 
 def test_obter_so_ultimo_periodo_com_dados_nao_duplica(cliente: INEClient) -> None:
-    """Um só período no teste, mas não o primeiro: a API leu a lista inteira."""
+    """This function checks that a single period in the test, but not the first, means the API read the whole list."""
     fake = FakeAPISoUltimo()
     _ligar(cliente, fake)
     df = cliente.obter("0011889")
@@ -436,10 +442,10 @@ _ROTULO_EN = {
 
 
 class FakeAPIBilingue(FakeAPI):
-    """Como ``FakeAPI``, mas com os rótulos dos períodos em inglês se lang=EN."""
+    """This class is like ``FakeAPI``, but with the period labels in English if lang=EN."""
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde como ``FakeAPI`` e traduz os rótulos se ``lang`` for EN."""
+        """This method answers like ``FakeAPI`` and translates the labels if ``lang`` is EN."""
         texto = super().get(url, params)
         if params.get("lang") != "EN":
             return texto
@@ -451,7 +457,7 @@ class FakeAPIBilingue(FakeAPI):
 def test_obter_lang_por_chamada_le_metadados_no_mesmo_idioma(
     cliente: INEClient,
 ) -> None:
-    """Num cliente PT, obter(lang='EN') liga os rótulos EN às datas certas."""
+    """This function checks that in a PT client, obter(lang='EN') links the EN labels to the right dates."""
     _ligar(cliente, FakeAPIBilingue())
     assert cliente.lang == "PT"
     df = cliente.obter("0011889", lang="EN")
@@ -471,7 +477,7 @@ def test_obter_lang_por_chamada_le_metadados_no_mesmo_idioma(
 
 
 def test_obter_filtra_dimensao(cliente: INEClient) -> None:
-    """O filtro de uma dimensão não temporal é enviado ao servidor."""
+    """This function checks that the filter on a non-time dimension is sent to the server."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.obter("0011889", dims={3: ["17"]})
@@ -480,7 +486,7 @@ def test_obter_filtra_dimensao(cliente: INEClient) -> None:
 
 
 def test_obter_fixa_periodos_com_dim1(cliente: INEClient) -> None:
-    """Com dims[1], obtém exatamente os períodos pedidos."""
+    """This function checks that with dims[1] exactly the requested periods are fetched."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.obter("0011889", dims={1: ["S3A200501"]})
@@ -489,7 +495,7 @@ def test_obter_fixa_periodos_com_dim1(cliente: INEClient) -> None:
 
 @pytest.mark.parametrize("dims", [{3: []}, {1: []}, {3: ""}])
 def test_obter_dims_vazio_recusa(cliente: INEClient, dims: dict[int, Any]) -> None:
-    """Uma lista de códigos vazia dá ValueError, sem pedir todas as categorias."""
+    """This function checks that an empty code list gives ValueError, without requesting every category."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     with pytest.raises(ValueError, match=r"dims\[\d\] está vazio"):
@@ -498,7 +504,7 @@ def test_obter_dims_vazio_recusa(cliente: INEClient, dims: dict[int, Any]) -> No
 
 
 def test_obter_recorta_janela(cliente: INEClient) -> None:
-    """Os argumentos inicio e fim recortam a janela de períodos."""
+    """This function checks that the inicio and fim arguments trim the window of periods."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.obter("0011889", inicio="2005-02-01")
@@ -522,21 +528,21 @@ def test_obter_recorta_janela(cliente: INEClient) -> None:
 def test_obter_fim_cobre_o_periodo_inteiro(
     cliente: INEClient, fim: str, esperados: set[str]
 ) -> None:
-    """Um fim dado ao ano, trimestre ou mês inclui o período inteiro."""
+    """This function checks that an end given as a year, quarter or month includes the whole period."""
     _ligar(cliente, FakeAPI())
     df = cliente.obter("0011889", fim=fim)
     assert set(df["periodo_cod"].unique()) == esperados if esperados else df.empty
 
 
 def test_obter_fim_ano_com_dims_tempo(cliente: INEClient) -> None:
-    """Com dims[1], o recorte final do resultado também cobre o ano inteiro."""
+    """This function checks that with dims[1] the final trim of the result also covers the whole year."""
     _ligar(cliente, FakeAPI())
     df = cliente.obter("0011889", dims={1: ["S3A200502", "S3A200503"]}, fim="2005")
     assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
 
 
 def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
-    """Um inicio ao ano ou mês conta desde o primeiro dia (sem mudança)."""
+    """This function checks that a start given as a year or month counts from the first day (unchanged)."""
     _ligar(cliente, FakeAPI())
     df = cliente.obter("0011889", inicio="2005-02")
     assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
@@ -544,7 +550,7 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
 
 
 def test_obter_limites_aaaamm(cliente: INEClient) -> None:
-    """``inicio``/``fim`` em seis algarismos recortam o mês, não um dia AAMMDD."""
+    """This function checks that six-digit ``inicio``/``fim`` trim the month, not an AAMMDD day."""
     _ligar(cliente, FakeAPI())
     df = cliente.obter("0011889", fim="200502")
     assert set(df["periodo_cod"].unique()) == {"S3A200501", "S3A200502"}
@@ -556,7 +562,7 @@ def test_obter_limites_aaaamm(cliente: INEClient) -> None:
 
 
 def test_obter_confidencial(cliente: INEClient) -> None:
-    """Células confidenciais ficam NaN, com o motivo em sinal_conv_desc."""
+    """This function checks that confidential cells become NaN, with the reason in sinal_conv_desc."""
     fake = FakeAPI(confidencial=True)
     _ligar(cliente, fake)
     df = cliente.obter("0011889")
@@ -569,7 +575,7 @@ def test_obter_confidencial(cliente: INEClient) -> None:
 
 
 def test_tidy_sem_dados_devolve_vazio(cliente: INEClient) -> None:
-    """Um nó sem 'Dados' dá um DataFrame vazio."""
+    """This function checks that a node without 'Dados' gives an empty DataFrame."""
     _ligar(cliente, FakeAPI())
     meta = cliente.metadados("0011889")
     assert cliente._tidy({"Dados": {}}, meta).empty
@@ -577,7 +583,7 @@ def test_tidy_sem_dados_devolve_vazio(cliente: INEClient) -> None:
 
 
 def test_node_desembrulha_lista() -> None:
-    """Desembrulha uma lista de um objeto; rejeita respostas sem objeto."""
+    """This function checks that a one-object list is unwrapped and answers without an object are rejected."""
     assert INEClient._node('{"a": 1}') == {"a": 1}
     assert INEClient._node('[{"a": 1}]') == {"a": 1}
     with pytest.raises(ValueError, match="sem objeto"):
@@ -590,7 +596,7 @@ def test_node_desembrulha_lista() -> None:
 
 
 def test_procurar_extrai_codigos_e_pagina(cliente: INEClient) -> None:
-    """Lê o varcd dos recursos ou do metainfo_url, ignora repetidos e segue páginas."""
+    """This function checks that the varcd is read from the resources or metainfo_url, repeats are skipped and pages followed."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.procurar("preços na produção")
@@ -618,7 +624,7 @@ def test_procurar_extrai_codigos_e_pagina(cliente: INEClient) -> None:
 
 
 def test_procurar_para_no_maximo(cliente: INEClient) -> None:
-    """Com max_resultados atingido na 1.ª página, não pede a seguinte."""
+    """This function checks that with max_resultados reached on the 1st page the next one is not requested."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.procurar("preços", max_resultados=2)
@@ -627,7 +633,7 @@ def test_procurar_para_no_maximo(cliente: INEClient) -> None:
 
 
 def test_procurar_sem_resultados(cliente: INEClient) -> None:
-    """Sem resultados devolve um DataFrame vazio, já com as colunas."""
+    """This function checks that no results give an empty DataFrame, already with the columns."""
     _ligar(cliente, FakeAPI())
     df = cliente.procurar("nada")
     assert df.empty
@@ -645,14 +651,14 @@ def test_procurar_sem_resultados(cliente: INEClient) -> None:
 def test_procurar_resposta_invalida(
     cliente: INEClient, resposta: str, padrao: str
 ) -> None:
-    """Uma resposta do catálogo fora do formato udata é um ValueError."""
+    """This function checks that a catalogue answer outside the udata format is a ValueError."""
     cliente._get = lambda url, params: resposta  # type: ignore[method-assign]
     with pytest.raises(ValueError, match=padrao):
         cliente.procurar("x")
 
 
 def test_linha_catalogo_ignora_registos_estranhos() -> None:
-    """Registos que não são conjuntos, ou com extras/recursos inválidos, não falham."""
+    """This function checks that records that are not datasets, or with invalid extras/resources, do not fail."""
     assert _linha_catalogo("texto") is None
     assert _linha_catalogo({"title": "x", "extras": "?", "resources": ["?"]}) is None
 
@@ -663,7 +669,7 @@ def test_linha_catalogo_ignora_registos_estranhos() -> None:
 
 
 class _Resposta:
-    """Resposta HTTP mínima, com o que ``INEClient._get`` usa."""
+    """This class is a minimal HTTP response, with what ``INEClient._get`` uses."""
 
     encoding: str | None = None
 
@@ -673,23 +679,23 @@ class _Resposta:
         texto: str = "{}",
         cabecalhos: dict[str, str] | None = None,
     ) -> None:
-        """Guarda o estado, o corpo e os cabeçalhos."""
+        """This method stores the status, the body and the headers."""
         self.status_code = estado
         self.text = texto
         self.headers = cabecalhos or {}
 
     def raise_for_status(self) -> None:
-        """Falha, como o requests, em estados de erro."""
+        """This method fails on error statuses, as requests does."""
         if self.status_code >= 400:
             msg = f"HTTP {self.status_code}"
             raise requests.HTTPError(msg)
 
 
 class _Sessao:
-    """Sessão falsa que conta os pedidos sem tocar na rede."""
+    """This class is a fake session that counts the requests without touching the network."""
 
     def __init__(self, respostas: list[_Resposta] | None = None) -> None:
-        """Começa sem pedidos; serve ``respostas`` por ordem, depois 200."""
+        """This method starts with no requests; it serves ``respostas`` in order, then 200."""
         self.registo: list[tuple[str, dict[str, Any], object]] = []
         self.cabecalhos: list[dict[str, str] | None] = []
         self.respostas = list(respostas or [])
@@ -697,7 +703,7 @@ class _Sessao:
 
     @property
     def pedidos(self) -> int:
-        """Número de pedidos feitos."""
+        """This method returns the number of requests made."""
         return len(self.registo)
 
     def get(
@@ -707,17 +713,17 @@ class _Sessao:
         timeout: object,
         headers: dict[str, str] | None = None,
     ) -> _Resposta:
-        """Regista o pedido e devolve a próxima resposta."""
+        """This method records the request and returns the next response."""
         self.registo.append((url, params, timeout))
         self.cabecalhos.append(headers)
         return self.respostas.pop(0) if self.respostas else _Resposta()
 
 
 class _Relogio:
-    """Relógio falso: ``time.sleep`` avança ``time.monotonic`` e fica registado."""
+    """This class is a fake clock: ``time.sleep`` advances ``time.monotonic`` and is recorded."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Substitui o relógio (o do cliente e o do wrapkit, que é o mesmo)."""
+        """This method replaces the clock (the client's and wrapkit's, which are the same)."""
         self.agora = 100.0
         self.dormidas: list[float] = []
         monkeypatch.setattr("ine.client.time.monotonic", lambda: self.agora)
@@ -726,18 +732,18 @@ class _Relogio:
         monkeypatch.setattr("wrapkit.http._jitter", lambda: 1.0)
 
     def dormir(self, segundos: float) -> None:
-        """Avança o relógio e regista a pausa."""
+        """This method advances the clock and records the pause."""
         self.dormidas.append(segundos)
         self.agora += max(segundos, 0.0)
 
 
 def _cliente(sessao: _Sessao, **kwargs: Any) -> INEClient:
-    """Cliente sobre a sessão falsa (que só tem o get que o cliente usa)."""
+    """This function returns a client over the fake session (which has only the get the client uses)."""
     return INEClient(session=sessao, **kwargs)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
 def test_limites_publicados() -> None:
-    """O INE: 15 pedidos por segundo (o mínimo publicado); o catálogo: 1."""
+    """This function checks that INE allows 15 requests per second (the published minimum) and the catalogue 1."""
     assert LIMITE_INE.requests_per_second == 15
     assert LIMITE_INE.interval == pytest.approx(1 / 15)
     assert "ine_api_db" in LIMITE_INE.source
@@ -758,7 +764,7 @@ def test_limites_publicados() -> None:
 def test_intervalo_respeita_os_limites(
     intervalo: float | None, ine: float, catalogo: float
 ) -> None:
-    """O intervalo pode abrandar, nunca acelerar nem desligar o limite."""
+    """This function checks that the interval can slow down, never speed up or switch off the limit."""
     cliente = INEClient(intervalo_min=intervalo)
     assert cliente._throttle_for(META_URL).interval == pytest.approx(ine)
     assert cliente._throttle_for(BASE_URL).interval == pytest.approx(ine)
@@ -766,7 +772,7 @@ def test_intervalo_respeita_os_limites(
 
 
 def test_um_limitador_por_servidor_com_a_sua_chave() -> None:
-    """Cada servidor tem o seu orçamento, com o nome do servidor como chave."""
+    """This function checks that each server has its own budget, keyed by the server's name."""
     cliente = INEClient()
     ine = cliente._throttle_for(META_URL)
     catalogo = cliente._throttle_for(CATALOGO_URL)
@@ -783,7 +789,7 @@ def test_um_limitador_por_servidor_com_a_sua_chave() -> None:
 
 
 def test_intervalo_mais_rapido_que_o_limite_falha() -> None:
-    """Pedir mais de 15 pedidos por segundo ao INE levanta RateLimitError."""
+    """This function checks that asking INE for more than 15 requests per second raises RateLimitError."""
     with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
         INEClient(intervalo_min=0.05)
 
@@ -803,7 +809,7 @@ def test_intervalo_minimo_entre_pedidos(
     passos: list[float],
     esperas: list[float],
 ) -> None:
-    """Cada pedido espera o que faltar do intervalo mínimo desde o anterior."""
+    """This function checks that each request waits what is left of the minimum interval since the previous one."""
     relogio = _Relogio(monkeypatch)
     sessao = _Sessao()
     cliente = _cliente(sessao, intervalo_min=intervalo)
@@ -818,7 +824,7 @@ def test_intervalo_minimo_entre_pedidos(
 def test_clientes_partilham_o_orcamento_do_servidor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Dois clientes no mesmo processo contam para o mesmo limite do INE."""
+    """This function checks that two clients in the same process count against the same INE limit."""
     relogio = _Relogio(monkeypatch)
     _cliente(_Sessao())._get(META_URL, {"varcd": "1"})
     _cliente(_Sessao())._get(BASE_URL, {"varcd": "1"})
@@ -826,7 +832,7 @@ def test_clientes_partilham_o_orcamento_do_servidor(
 
 
 def test_catalogo_tem_limite_proprio(monkeypatch: pytest.MonkeyPatch) -> None:
-    """O dados.gov.pt espera 1 s entre pedidos, à parte do INE."""
+    """This function checks that dados.gov.pt waits 1 s between requests, apart from INE."""
     relogio = _Relogio(monkeypatch)
     cliente = _cliente(_Sessao())
     cliente._get(CATALOGO_URL, {"q": "x"})
@@ -838,7 +844,7 @@ def test_catalogo_tem_limite_proprio(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_paginas_do_catalogo_esperam_pelo_limite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cada página de ``procurar`` passa pelo limitador do catálogo."""
+    """This function checks that each page of ``procurar`` goes through the catalogue's rate limiter."""
     relogio = _Relogio(monkeypatch)
     conjunto = {
         "title": "x",
@@ -860,7 +866,7 @@ def test_paginas_do_catalogo_esperam_pelo_limite(
 
 
 def test_retentativas_esperam_pelo_limitador(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Uma retentativa sem espera própria espera ainda pelo intervalo mínimo."""
+    """This function checks that a retry without its own wait still waits for the minimum interval."""
     relogio = _Relogio(monkeypatch)
     sessao = _Sessao([_Resposta(503), _Resposta(503)])
     texto = _cliente(sessao, backoff=0.0)._get(META_URL, {"varcd": "1"})
@@ -871,7 +877,7 @@ def test_retentativas_esperam_pelo_limitador(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_retry_after_e_cumprido(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Um 429 com Retry-After espera o que o servidor pede, por inteiro."""
+    """This function checks that a 429 with Retry-After waits what the server asks, in full."""
     relogio = _Relogio(monkeypatch)
     sessao = _Sessao([_Resposta(429, cabecalhos={"Retry-After": "45"})])
     _cliente(sessao)._get(META_URL, {"varcd": "1"})
@@ -880,7 +886,7 @@ def test_retry_after_e_cumprido(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_erro_persistente_falha(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Esgotadas as retentativas, o erro HTTP chega ao chamador."""
+    """This function checks that once the retries run out the HTTP error reaches the caller."""
     relogio = _Relogio(monkeypatch)
     sessao = _Sessao([_Resposta(500) for _ in range(3)])
     with pytest.raises(requests.HTTPError, match="500"):
@@ -890,7 +896,7 @@ def test_erro_persistente_falha(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_tempos_de_espera() -> None:
-    """O par (ligação, leitura) chega ao requests; pode trocar-se depois."""
+    """This function checks that the (connect, read) pair reaches requests and can be changed later."""
     sessao = _Sessao()
     cliente = _cliente(sessao)
     assert (cliente.connect_timeout, cliente.timeout) == (20, 120)
@@ -905,7 +911,7 @@ def test_tempos_de_espera() -> None:
 
 
 def test_retry_pode_ser_substituido(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As regras de ``retry`` valem para os pedidos seguintes."""
+    """This function checks that the ``retry`` rules apply to the next requests."""
     _Relogio(monkeypatch)
     cliente = _cliente(_Sessao(), tentativas=3, backoff=0.5)
     assert cliente.retry.max_retries == 3
@@ -920,7 +926,7 @@ def test_retry_pode_ser_substituido(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_user_agent_do_pacote() -> None:
-    """Uma sessão sem User-Agent próprio envia o do pacote."""
+    """This function checks that a session without its own User-Agent sends the package's."""
     sessao = _Sessao()
     cliente = _cliente(sessao)
     cliente._get(META_URL, {"varcd": "1"})
@@ -929,7 +935,7 @@ def test_user_agent_do_pacote() -> None:
 
 
 def test_sessao_com_user_agent_proprio_mantem_o() -> None:
-    """Uma sessão com User-Agent próprio fica com ele (force_user_agent desligado)."""
+    """This function checks that a session with its own User-Agent keeps it (force_user_agent off)."""
     sessao = _Sessao()
     sessao.headers["User-Agent"] = "a-minha-app/1.0"
     _cliente(sessao)._get(META_URL, {"varcd": "1"})
@@ -937,7 +943,7 @@ def test_sessao_com_user_agent_proprio_mantem_o() -> None:
 
 
 def test_repr() -> None:
-    """``repr`` mostra o idioma e os tempos de espera."""
+    """This function checks that ``repr`` shows the language and the timeouts."""
     assert repr(INEClient()) == "INEClient(lang='PT', timeout=120, connect_timeout=20)"
 
 
@@ -972,7 +978,7 @@ _ERRO_INDICADOR = json.dumps(
 
 
 def _erro(msg: str, cod: str = "4") -> str:
-    """Uma resposta de erro do INE (``Sucesso``/``Falso``) com ``Msg`` e ``Cod``."""
+    """This function returns an INE error answer (``Sucesso``/``Falso``) with ``Msg`` and ``Cod``."""
     return json.dumps(
         [{"Sucesso": {"Falso": [{"IndicadorCod": "0011889", "Msg": msg, "Cod": cod}]}}],
         ensure_ascii=False,
@@ -980,14 +986,15 @@ def _erro(msg: str, cod: str = "4") -> str:
 
 
 class FakeAPIErros(FakeAPI):
-    """Como ``FakeAPI``, mas responde como o INE a códigos inválidos.
+    """
+    This class is like ``FakeAPI``, but answers invalid codes as INE does.
 
     O indicador 9999999 não existe; um período fora da metainformação em
     ``Dim1`` ou o setor 99 em ``Dim3`` dão a resposta de erro do INE.
     """
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde com o erro do INE a códigos inválidos; o resto como ``FakeAPI``."""
+        """This method answers invalid codes with INE's error; the rest like ``FakeAPI``."""
         if params.get("varcd") == "9999999":
             return _ERRO_INDICADOR
         if url == BASE_URL:
@@ -1002,7 +1009,7 @@ class FakeAPIErros(FakeAPI):
 
 
 def test_node_resposta_de_erro_levanta() -> None:
-    """Uma resposta Sucesso/Falso é ValueError com a mensagem do INE."""
+    """This function checks that a Sucesso/Falso answer is a ValueError with INE's message."""
     with pytest.raises(ValueError, match="O código do indicador não existe") as exc:
         INEClient._node(_ERRO_INDICADOR)
     assert "Cod 1" in str(exc.value)
@@ -1012,7 +1019,7 @@ def test_node_resposta_de_erro_levanta() -> None:
 
 
 def test_mensagem_erro_ine() -> None:
-    """Junta a Msg e o Cod de cada registo; tolera registos estranhos."""
+    """This function checks that each record's Msg and Cod are joined and odd records tolerated."""
     assert _mensagem_erro_ine([{"Msg": "A", "Cod": "4"}, {"Msg": "B"}, "x"]) == (
         "o INE recusou o pedido: A (Cod 4); B"
     )
@@ -1020,7 +1027,7 @@ def test_mensagem_erro_ine() -> None:
 
 
 def test_indicador_inexistente_levanta(cliente: INEClient) -> None:
-    """metadados, titulo, periodos e obter levantam em vez de devolver vazio."""
+    """This function checks that metadados, titulo, periodos and obter raise instead of returning empty."""
     fake = FakeAPIErros()
     _ligar(cliente, fake)
     for chamar in (
@@ -1035,7 +1042,7 @@ def test_indicador_inexistente_levanta(cliente: INEClient) -> None:
 
 
 def test_obter_periodo_invalido_no_bloco_levanta(cliente: INEClient) -> None:
-    """Um período inválido num bloco levanta logo, sem passar ao modo lento."""
+    """This function checks that an invalid period in a block raises at once, without switching to slow mode."""
     fake = FakeAPIErros()
     _ligar(cliente, fake)
     with pytest.raises(ValueError, match=r"Dim1 não válido"):
@@ -1044,7 +1051,8 @@ def test_obter_periodo_invalido_no_bloco_levanta(cliente: INEClient) -> None:
 
 
 def test_obter_categoria_invalida_falha_logo(cliente: INEClient) -> None:
-    """Um código de categoria errado falha ao 1.º pedido, não período a período.
+    """
+    This function checks that a wrong category code fails on the 1st request, not period by period.
 
     Antes, a resposta de erro passava por «sem dados» e o cliente pedia a série
     toda período a período (mais de 5 minutos no INE real).
@@ -1057,10 +1065,10 @@ def test_obter_categoria_invalida_falha_logo(cliente: INEClient) -> None:
 
 
 class FakeAPIVazia(FakeAPI):
-    """Pedido válido sem dados: ``Verdadeiro`` e ``Dados`` vazio."""
+    """This class simulates a valid request without data: ``Verdadeiro`` and an empty ``Dados``."""
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Responde à metainformação como ``FakeAPI``; aos dados, sem dados."""
+        """This method answers the metadata like ``FakeAPI`` and the data with no data."""
         if url == META_URL:
             return super().get(url, params)
         self.chamadas.append(dict(params))
@@ -1076,7 +1084,7 @@ class FakeAPIVazia(FakeAPI):
 def test_obter_sem_dados_com_janela_devolve_vazio(
     cliente: INEClient, inicio: str | None, fim: str | None
 ) -> None:
-    """Sem linhas em nenhum pedido, inicio/fim dão vazio, não KeyError 'periodo'."""
+    """This function checks that with no rows in any request, inicio/fim give an empty result, not KeyError 'periodo'."""
     _ligar(cliente, FakeAPIVazia())
     assert cliente.obter("0011889", inicio=inicio, fim=fim).empty
     df = cliente.obter("0011889", dims={1: ["S3A200501"]}, inicio=inicio, fim=fim)
@@ -1087,10 +1095,10 @@ def test_obter_sem_dados_com_janela_devolve_vazio(
 
 
 class FakeAPIMultiVazio(FakeAPI):
-    """Um pedido de vários períodos vem sem dados; um período só traz dados."""
+    """This class simulates a multi-period request that comes back empty while a single period brings data."""
 
     def get(self, url: str, params: dict[str, Any]) -> str:
-        """Esvazia ``Dados`` quando ``Dim1`` tem mais do que um período."""
+        """This method empties ``Dados`` when ``Dim1`` has more than one period."""
         txt = super().get(url, params)
         if url == META_URL or "," not in str(params.get("Dim1") or ""):
             return txt
@@ -1100,7 +1108,8 @@ class FakeAPIMultiVazio(FakeAPI):
 
 
 def test_obter_bloco_vazio_nao_salta_periodos(cliente: INEClient) -> None:
-    """Um 1.º bloco sem dados pede todos os seus períodos, incluindo o primeiro.
+    """
+    This function checks that a 1st block without data requests all its periods, including the first.
 
     Antes pedia só ``bloco[1:]`` e janeiro perdia-se.
     """
@@ -1116,7 +1125,7 @@ def test_obter_bloco_vazio_nao_salta_periodos(cliente: INEClient) -> None:
 
 
 def test_obter_bloco_vazio_volta_a_testar_o_modo(cliente: INEClient) -> None:
-    """Um bloco sem dados não fixa o modo lento: o bloco seguinte volta a testar."""
+    """This function checks that a block without data does not fix the slow mode: the next block tests again."""
     fake = FakeAPISoUltimo()  # janeiro e fevereiro sem dados; março com dados
     _ligar(cliente, fake)
     df = cliente.obter("0011889", tam_bloco=2)
@@ -1131,7 +1140,7 @@ def test_obter_bloco_vazio_volta_a_testar_o_modo(cliente: INEClient) -> None:
 
 
 def test_por_pedir_nunca_salta_um_periodo() -> None:
-    """Os períodos que o teste não trouxe, por ordem; o primeiro também."""
+    """This function checks that the periods the test did not bring come in order, the first included."""
     rotulos = {"a": "A", "b": "B", "c": "C"}
     # Só o primeiro veio (API sem vários períodos por pedido): os restantes.
     assert _por_pedir(["a", "b", "c"], {"A"}, rotulos) == ["b", "c"]
@@ -1145,7 +1154,7 @@ def test_por_pedir_nunca_salta_um_periodo() -> None:
 
 
 def test_obter_aceita_tuplo_e_conjunto(cliente: INEClient) -> None:
-    """Códigos em tuplo ou conjunto seguem como lista, não como o seu repr."""
+    """This function checks that codes in a tuple or set are sent as a list, not as their repr."""
     fake = FakeAPI()
     _ligar(cliente, fake)
     df = cliente.obter("0011889", dims={1: ("S3A200501", "S3A200502"), 3: {"20", "17"}})
@@ -1162,7 +1171,7 @@ def test_obter_aceita_tuplo_e_conjunto(cliente: INEClient) -> None:
 
 
 def test_obter_metadados_de_outro_idioma_sao_relidos(cliente: INEClient) -> None:
-    """Com metadados em PT e lang="EN" relê-se a metainformação: as datas certas."""
+    """This function checks that with PT metadata and lang="EN" the metadata is read again, giving the right dates."""
     fake = FakeAPIBilingue()
     _ligar(cliente, fake)
     md_pt = cliente.metadados("0011889")
@@ -1180,7 +1189,7 @@ def test_obter_metadados_de_outro_idioma_sao_relidos(cliente: INEClient) -> None
 def test_obter_metadados_no_mesmo_idioma_nao_sao_relidos(
     cliente: INEClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No mesmo idioma (ou sem idioma conhecido) usa a metainformação passada."""
+    """This function checks that in the same language (or with no known language) the given metadata is used."""
     _ligar(cliente, FakeAPIBilingue())
     md_en = cliente.metadados("0011889", lang="en")
     md_sem = cliente.metadados("0011889")
@@ -1198,7 +1207,7 @@ def test_obter_metadados_no_mesmo_idioma_nao_sao_relidos(
 def test_obter_blocos_seguintes_usam_o_modo_detetado(
     cliente: INEClient, modo_lento: bool
 ) -> None:
-    """Depois do 1.º bloco, os seguintes seguem o modo detetado, sem novo teste."""
+    """This function checks that after the 1st block the next ones follow the detected mode, without a new test."""
     fake = FakeAPI(modo_lento=modo_lento)
     _ligar(cliente, fake)
     df = cliente.obter("0011889", tam_bloco=2)

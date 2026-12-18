@@ -17,7 +17,10 @@ a python-fire CLI. It mirrors the conventions of
 
 Code identifiers, docstrings and CLI output are in Portuguese, following INE's
 own naming (`obter` = fetch, `periodo` = period, `valor` = value). Keep it that
-way; the README is in English.
+way; the README is in English. The one exception is each docstring's summary
+line, which is in English and starts with "This module", "This class", "This
+method" or "This function", as in every wrapper; the rest of the docstring
+stays in Portuguese. Every import line ends with an English "For ..." comment.
 
 Layout:
 

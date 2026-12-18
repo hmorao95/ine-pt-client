@@ -1,14 +1,15 @@
-"""Utilitários de texto e número do pacote :mod:`ine`, sem pedidos HTTP."""
+"""This module provides the text and number helpers of the :mod:`ine` package, with no HTTP requests."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import unicodedata
+import unicodedata  # For stripping accents
 
-import pandas as pd
+import pandas as pd  # For the Series converted to numbers
 
 
 def sem_acentos(texto: object) -> str:
-    """Remove acentos e passa a minúsculas, para comparações robustas.
+    """
+    This function removes accents and lowercases, for robust comparisons.
 
     Args:
         texto: Texto de entrada (convertido para str).
@@ -22,7 +23,8 @@ def sem_acentos(texto: object) -> str:
 
 
 def to_number(serie: pd.Series) -> pd.Series:
-    """Converte uma série de texto em número, tolerando a notação europeia.
+    """
+    This function converts a text series to numbers, tolerating the European notation.
 
     Aceita vírgula como separador decimal e ponto como separador de milhares
     (ex. ``'1.234,5'``), tal como o campo ``ind_string`` do INE. O campo
