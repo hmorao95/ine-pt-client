@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Nothing changes for users of this package: 0.11 adds a shared update engine (`wrapkit.incremental.update_frame`) that a later release may use.
 - Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). `INEClient` subclasses
   `BaseClient`, so every answer is now recorded with its time and hashes and
   the client can record and replay snapshots. Files it writes through
