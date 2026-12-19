@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any  # For type-only imports and loose request
 
 import pandas as pd  # For reading the CSV and building frames
 import pytest  # For fixtures and parametrisation
+from wrapkit.incremental import SchemaChangeError  # For the refused change of columns
 
 from ine import META_URL, INEClient  # For matching metadata requests and the client
 from ine.incremental import _ler_existente  # For reading an earlier CSV extraction
@@ -310,3 +311,24 @@ def test_ler_existente_mantem_codigos_em_texto(tmp_path: Path) -> None:
     assert lido["varcd"].tolist() == ["0011889"]
     assert lido["periodo"].dtype == "datetime64[ns]"
     assert lido["valor"].dtype == "float64"
+
+
+def test_update_csv_recusa_outro_formato(cliente: INEClient, tmp_path: Path) -> None:
+    """This function checks that another format in the same file raises SchemaChangeError and leaves the file alone."""
+    csv = tmp_path / "ipi.csv"
+    cliente.update_csv(csv, "0011889")
+    antes = csv.read_bytes()
+    with pytest.raises(SchemaChangeError, match="lack"):
+        cliente.update_csv(csv, "0011889", tidy=True)
+    assert csv.read_bytes() == antes
+
+
+def test_update_csv_mesmos_bytes(cliente: INEClient, tmp_path: Path) -> None:
+    """This function checks that the file is written with LF line endings and the same bytes as a one-shot extraction."""
+    aos_poucos = tmp_path / "aos_poucos.csv"
+    cliente.update_csv(aos_poucos, "0011889", fim="2005-02-28")
+    cliente.update_csv(aos_poucos, "0011889")
+    de_uma_vez = tmp_path / "de_uma_vez.csv"
+    cliente.update_csv(de_uma_vez, "0011889")
+    assert b"\r\n" not in aos_poucos.read_bytes()
+    assert aos_poucos.read_bytes() == de_uma_vez.read_bytes()

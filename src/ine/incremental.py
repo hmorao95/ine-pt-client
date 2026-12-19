@@ -2,21 +2,30 @@
 This module updates an extraction incrementally (``new_observations``, ``update_csv``).
 
 Auxiliares sem pedidos HTTP: a chave de cada linha, a leitura da extração
-anterior e a seleção das linhas novas ou revistas.
+anterior e a seleção das linhas novas ou revistas (para ``new_observations``),
+e a atualização de um CSV, que corre no ``update_frame`` do wrapkit (para
+``update_csv``).
 """
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+from dataclasses import replace  # For dropping the added columns from the result
 from pathlib import Path  # For telling a CSV path from a DataFrame
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 import pandas as pd  # For reading and comparing the extractions
-from wrapkit.incremental import key_strings  # For turning key columns into text
+from wrapkit.incremental import (
+    key_strings,  # For turning key columns into text
+    update_frame,  # For the shared CSV update
+)
+from wrapkit.io import write_frame  # For rewriting the CSV in the column order
 
 from ine.tidy import _TIDY_DATA, _TIDY_UNIDADE, _TIDY_VALOR  # For the tidy column names
 
 if TYPE_CHECKING:
     from collections.abc import Iterable  # For the column lists in annotations
+
+    from wrapkit.incremental import UpdateResult  # For the update's outcome
 
 # Colunas que são medidas (comparadas para detetar revisões), não chave.
 _COLUNAS_VALOR = ("valor", "sinal_conv", "sinal_conv_desc", _TIDY_VALOR, _TIDY_UNIDADE)
@@ -231,3 +240,96 @@ def _selecionar_novas(
                 juntos[c], juntos[f"_antes_{c}"], numerico=c in _COLUNAS_NUMERICAS
             )
     return fresco[escolhidas.to_numpy()].reset_index(drop=True)
+
+
+def _colunas_guardadas(caminho: Path) -> list[str]:
+    """
+    This function returns the column names of a stored CSV, without reading its rows.
+
+    Args:
+        caminho: O CSV.
+
+    Returns:
+        list[str]: As colunas do cabeçalho; vazia se o ficheiro não existir,
+            tiver zero bytes ou não tiver colunas (só linhas em branco).
+    """
+    if not caminho.exists() or caminho.stat().st_size == 0:
+        return []
+    try:
+        return [str(c) for c in pd.read_csv(caminho, nrows=0, dtype=str).columns]
+    except pd.errors.EmptyDataError:
+        return []
+
+
+def _atualizar_csv(destino: Path, fresco: pd.DataFrame) -> UpdateResult:
+    # O SchemaChangeError vem do update_frame do wrapkit, não de um `raise` aqui.
+    # ruff: ignore[extraneous-docstring-exception]
+    """
+    This function creates or upserts a CSV from a fresh extraction with wrapkit's ``update_frame``.
+
+    A chave é a de :func:`_colunas_chave`, ordenada com o tempo no fim
+    (:func:`_ordem_chave`); uma linha é revista quando muda uma medida (valor,
+    sinal de convenção, unidade). O ``update_frame`` escreve o ficheiro com
+    os mesmos bytes em todas as corridas. Antes, trata dois casos do INE: um
+    ficheiro sem colunas (só linhas em branco, como as versões antigas
+    escreviam quando o primeiro pedido não trazia dados) conta como primeira
+    corrida, e uma coluna de sinal de convenção que o ficheiro tem e o
+    pedido já não traz entra vazia, para que o sinal retirado conte como
+    revisão. Um sinal de convenção que aparece pela primeira vez é aceite;
+    qualquer outra mudança de colunas (outro formato, outra dimensão) levanta
+    ``wrapkit.incremental.SchemaChangeError``. Depois de escrito, o ficheiro
+    fica com as colunas pela ordem da extração fresca, as que só ele tinha
+    antes da primeira medida numérica (:func:`_ordem_colunas`).
+
+    Args:
+        destino: O CSV a criar ou atualizar.
+        fresco: A extração fresca, com colunas.
+
+    Returns:
+        UpdateResult: O resultado do ``update_frame``; ``changes`` são as
+            linhas novas ou revistas, só com as colunas de ``fresco``.
+
+    Raises:
+        SchemaChangeError: Se o ficheiro tiver outras colunas além dos sinais
+            de convenção (ex. o formato tidy num ficheiro do formato de sempre).
+    """
+    guardadas = _colunas_guardadas(destino)
+    if not guardadas and destino.exists() and destino.stat().st_size:
+        # Só linhas em branco: não é extração, e o wrapkit lê um ficheiro de
+        # zero bytes como primeira corrida.
+        destino.write_bytes(b"")
+    medidas = set(_COLUNAS_VALOR)
+    perdidas = [c for c in guardadas if c not in fresco.columns]
+    ganhas = [c for c in fresco.columns if guardadas and c not in guardadas]
+    so_medidas = all(c in medidas for c in (*perdidas, *ganhas))
+    completo = fresco
+    if so_medidas and perdidas:
+        completo = fresco.assign(
+            **{c: pd.Series(None, index=fresco.index, dtype=object) for c in perdidas}
+        )
+        completo = completo[_ordem_colunas(fresco.columns, perdidas)]
+    chave = _colunas_chave(fresco)
+    resultado = update_frame(
+        destino,
+        completo,
+        chave,
+        _ordem_chave(chave),
+        value_cols=[c for c in _COLUNAS_VALOR if c in completo.columns],
+        number_cols=[c for c in completo.columns if c in _COLUNAS_NUMERICAS],
+        date_cols=[
+            c
+            for c in completo.columns
+            if pd.api.types.is_datetime64_any_dtype(completo[c])
+        ],
+        allow_schema_change=so_medidas and bool(ganhas),
+    )
+    ordem = _ordem_colunas(fresco.columns, guardadas)
+    escritas = [*guardadas, *ganhas] if guardadas else list(completo.columns)
+    if resultado.written and escritas != ordem:
+        # Uma coluna nova (ex. o primeiro sinal_conv) fica no seu lugar, antes
+        # do valor, e não no fim. Relido como texto, o resto não muda.
+        texto = pd.read_csv(destino, dtype=str, keep_default_na=False)
+        write_frame(texto[ordem], destino, "csv")
+    if perdidas and so_medidas:
+        resultado = replace(resultado, changes=resultado.changes[list(fresco.columns)])
+    return resultado
