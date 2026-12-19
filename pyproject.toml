@@ -193,10 +193,10 @@ select = [
     "YTT",    # flake8-2020
 ]
 ignore = [
-    "multi-line-summary-first-line",   # Multi-line docstring summary should start at the first line
+    "multiline-docstring-summary-on-separate-line",   # Multi-line docstring summary should start at the first line
     "import-outside-top-level",# fire is imported inside main() on purpose
-    "boolean-type-hint-positional-argument", # Boolean-typed positional argument in function definition
-    "boolean-default-value-positional-argument", # Boolean default positional argument in function definition
+    "boolean-annotated-positional-parameter", # Boolean-typed positional argument in function definition
+    "boolean-positional-parameter-default", # Boolean default positional argument in function definition
     "missing-trailing-comma", # conflict with using ruff-format
     "single-line-implicit-string-concatenation", # conflict with using ruff-format
 ]
@@ -207,8 +207,8 @@ ignore = [
     "implicit-namespace-package", # examples are scripts, not a package
 ]
 "tests/*" = [
-    "unused-function-argument", # fixtures and fakes take arguments they do not use
-    "unused-lambda-argument", # lambdas standing in for methods ignore `self`
+    "unused-function-parameter", # fixtures and fakes take arguments they do not use
+    "unused-lambda-parameter", # lambdas standing in for methods ignore `self`
     "assert",   # Use of `assert` detected
     "private-member-access", # tests reach into private helpers on purpose
     "magic-value-comparison",# Magic value used in comparison
