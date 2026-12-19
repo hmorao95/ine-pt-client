@@ -1,8 +1,12 @@
 # ine-pt-client
+*This project is independent and not affiliated with or endorsed by Statistics Portugal (INE).*
+*It was built to make research data extraction from Statistics Portugal (INE) less burdensome and more reproducible: every request is rate-limited, logged and recorded with its provenance.*
 
 [![Tests](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/ine-pt-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/ine-pt-client/actions/workflows/docs.yml)
 [![PyPI](https://img.shields.io/pypi/v/ine-pt-client.svg)](https://pypi.org/project/ine-pt-client/)
+[![Downloads](https://static.pepy.tech/badge/ine-pt-client/month)](https://pepy.tech/projects/ine-pt-client)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/ine-pt-client)](https://github.com/hmorao95/ine-pt-client/releases)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
