@@ -1,6 +1,6 @@
 [project]
 name = "ine-pt-client"
-version = "0.6.0"
+version = "0.7.0"
 description = "A typed Python client for the Statistics Portugal (INE) JSON indicator API."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -269,7 +269,7 @@ filterwarnings = [
 source = ["src"]
 
 [tool.coverage.report]
-fail_under = 94
+fail_under = 95
 skip_empty = true
 show_missing = true
 exclude_also = [

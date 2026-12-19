@@ -44,9 +44,8 @@ Layout:
   `test_live.py`, one test marked `live`.
 - `examples/`: runnable scripts (not part of the package).
 - `docs/`: the Sphinx documentation site (MyST Markdown pages in English, an
-  autodoc API reference that renders the Portuguese docstrings as they are).
-  CI builds it (`.github/workflows/docs.yml`) and keeps the HTML as a run
-  artifact; it is not deployed.
+  autodoc API reference). CI builds it (`.github/workflows/docs.yml`) and
+  publishes it to GitHub Pages from `main`.
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
@@ -97,7 +96,7 @@ uv run pytest                                           # also checks pyproject 
 uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html   # docs build, warnings are errors
 ```
 
-`uv run pytest` also enforces test coverage >= 94% (`fail_under` in
+`uv run pytest` also enforces test coverage >= 95% (`fail_under` in
 `[tool.coverage.report]`).
 
 `uv run pytest -m live` runs one smoke test against the real API; CI does not.

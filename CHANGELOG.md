@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+The first release on PyPI (`pip install ine-pt-client`). Versions 0.5.0 and
+0.6.0 were never published, so their changes, listed below, also ship first
+in this release.
+
 ### Changed
+
+- The docs are published to <https://hmorao95.github.io/ine-pt-client/> from
+  `main`, instead of only being built in CI. The README has a Docs badge and
+  a Layout section (the package's files, one line each), also shown in the
+  docs as a Layout page.
+- The coverage floor is 95% (was 94%), as in the other wrappers.
 
 - Every import carries a comment on what the module uses it for, and every
   docstring summary starts with "This module", "This class", "This method" or
@@ -433,7 +445,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-client/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-client/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.3.4...v0.4.0

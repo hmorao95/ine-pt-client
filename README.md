@@ -1,6 +1,7 @@
 # ine-pt-client
 
 [![Tests](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/ine-pt-client/actions/workflows/ci.yml)
+[![Docs](https://github.com/hmorao95/ine-pt-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/ine-pt-client/actions/workflows/docs.yml)
 [![PyPI](https://img.shields.io/pypi/v/ine-pt-client.svg)](https://pypi.org/project/ine-pt-client/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
@@ -292,8 +293,50 @@ A [Sphinx](https://www.sphinx-doc.org/) site (installation, usage, glossary,
 API reference and changelog) lives in `docs/`. Build it locally with
 `uv run --group docs sphinx-build docs docs/_build/html` (Python 3.12 or
 newer), then open `docs/_build/html/index.html`. CI builds it on every push and pull request
-(warnings are errors) and keeps the HTML as a downloadable `docs-html`
-artifact of the run; it is not deployed.
+(warnings are errors) and publishes it to
+<https://hmorao95.github.io/ine-pt-client/> from `main`.
+
+## Layout
+
+<!-- docs-layout-start -->
+
+The package follows the [layout shared by every wrapkit-based
+wrapper](https://github.com/hmorao95/wrapkit#wrapper-layout): `client.py` is
+the only module that makes HTTP requests and `cli.py` holds the command line
+and its entry point `ine.cli:cli`.
+
+```text
+src/ine/
+  __init__.py          The package's public API: INEClient, its errors and
+                       constants.
+  __main__.py          Run the `ine` command line with `python -m ine`.
+  cli.py               Command-line interface, built with python-fire.
+  client.py            HTTP client for INE's JSON indicator API (and the
+                       dados.gov.pt catalogue search).
+  incremental.py       Incremental extraction: `new_observations`,
+                       `update_csv`.
+  models.py            Data classes for an indicator's metadata.
+  parsing.py           Text and number helpers, no HTTP requests.
+  periods.py           INE's periods (codes, labels and limits), no HTTP
+                       requests.
+  tidy.py              The tidy format shared by the wrappers and the polars
+                       conversion, no HTTP requests.
+tests/
+  __init__.py          Test suite for the ine package.
+  conftest.py          Fixtures shared by the tests.
+  test_cli.py          Tests for the command line and version consistency.
+  test_client.py       Tests for `ine.client`.
+  test_incremental.py  Tests for the incremental update (`ine.incremental`).
+  test_live.py         One optional test against INE's real API (`-m live`).
+  test_logging.py      Tests for the client's and the CLI's logging.
+  test_models.py       Tests for the metadata data classes (`ine.models`).
+  test_parsing.py      Tests for the text and number helpers (`ine.parsing`).
+  test_periods.py      Tests for period interpretation (`ine.periods`).
+  test_tidy.py         Tests for the tidy format, polars and Parquet.
+docs/                  Sphinx site.
+```
+
+<!-- docs-layout-end -->
 
 ## Development
 
@@ -319,7 +362,7 @@ by CAE division.
 
 If you use this package, please cite it (see CITATION.cff):
 
-> Morão, H. (2026). *ine-pt-client* (version 0.6.0). https://pypi.org/project/ine-pt-client/
+> Morão, H. (2026). *ine-pt-client* (version 0.7.0). https://pypi.org/project/ine-pt-client/
 
 ## Data and terms
 
