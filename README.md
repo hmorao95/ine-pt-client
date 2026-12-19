@@ -175,7 +175,11 @@ has revised, append new periods and keep older history. It returns only the new
 or revised rows (empty, with the file untouched, when nothing changed or when
 the fetch returns no data, for example a window with no published period yet).
 A convention sign that INE adds to or removes from an unchanged value counts as
-a revision, and the file then shows the new sign.
+a revision, and the file then shows the new sign. The update is wrapkit's
+`update_frame`: the file is sorted by the key with the period last from the
+first run on, and the same data gives the same bytes on every run. Use the same
+shape (`tidy` or not) on every run: a file with other columns raises
+`wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations` is the file-free version: it takes a DataFrame or a CSV path
 and returns what is missing from it.
 

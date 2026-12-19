@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `update_csv` runs on wrapkit's shared update, `wrapkit.incremental.update_frame`,
+  instead of this package's own read, merge and write steps. What it adds,
+  keeps and returns is unchanged (a convention sign added or removed is still
+  a revision, and a sign column the file gains keeps its place before the
+  value), but:
+  - the CSV is written through `wrapkit.io.write_frame` instead of
+    `DataFrame.to_csv`, so the same data has the same bytes on every run and
+    operating system (`\n` line endings);
+  - the first run sorts the rows by the key with the period last, as later
+    runs already did (it used to keep the fetch order);
+  - a stored file with other columns than the fresh extraction (the tidy shape
+    against the default one, or another dimension), sign columns aside, raises
+    `wrapkit.incremental.SchemaChangeError` instead of being merged into a
+    mixed file.
 - Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Nothing changes for users of this package: 0.11 adds a shared update engine (`wrapkit.incremental.update_frame`) that a later release may use.
 - Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). `INEClient` subclasses
   `BaseClient`, so every answer is now recorded with its time and hashes and

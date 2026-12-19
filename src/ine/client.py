@@ -60,11 +60,9 @@ from wrapkit.io import write_frame  # For writing the Parquet file
 from wrapkit.log import package_logger  # For the package's logger
 
 from ine.incremental import (
-    _chave_em_texto,  # For the key columns as text when merging
+    _atualizar_csv,  # For the CSV update on wrapkit's update_frame
     _colunas_chave,  # For the columns that identify a row
     _ler_existente,  # For reading the earlier extraction
-    _ordem_chave,  # For sorting rows by the key
-    _ordem_colunas,  # For the updated CSV's column order
     _selecionar_novas,  # For picking the new and revised rows
 )
 from ine.models import Categoria, Dimensao, Metadados  # For the metadata data classes
@@ -967,7 +965,11 @@ class INEClient(BaseClient):
         ``date``): acrescenta as observações novas, substitui os valores revistos
         e mantém o histórico que já não vem no pedido. Se nada mudou, ou se o
         pedido não trouxe dados (ex. uma janela ainda sem períodos publicados),
-        o ficheiro fica intocado.
+        o ficheiro fica intocado. A atualização é o ``update_frame`` do
+        wrapkit: as linhas ficam ordenadas pela chave, com o período no fim, e
+        os mesmos dados dão os mesmos bytes em todas as corridas. Um ficheiro
+        com outras colunas (outro formato; os sinais de convenção à parte)
+        levanta ``wrapkit.incremental.SchemaChangeError``.
 
         Args:
             path: CSV a criar ou atualizar.
@@ -982,49 +984,29 @@ class INEClient(BaseClient):
         destino = Path(path)
         fresco = self._obter_pandas(varcd, **kwargs)
 
-        # Primeira vez: nada em disco, escreve-se a extração inteira.
-        if not destino.exists():
-            if fresco.columns.empty:
-                # Sem dados nem colunas: um CSV vazio não se podia reler depois.
-                logger.warning("Sem dados: %s não foi criado", destino)
-                return fresco
-            fresco.to_csv(destino, index=False)
-            logger.info("Criado %s com %d linhas", destino, len(fresco))
+        if not destino.exists() and fresco.columns.empty:
+            # Sem dados nem colunas: um CSV vazio não se podia reler depois.
+            logger.warning("Sem dados: %s não foi criado", destino)
             return fresco
-
-        if fresco.empty:
+        if destino.exists() and fresco.empty:
             # O pedido não trouxe dados (ex. uma janela ainda sem períodos
             # publicados): nada a acrescentar, o ficheiro fica intocado.
             logger.info("Sem dados novos: %s fica intocado", destino)
             return fresco
 
-        chave = _colunas_chave(fresco)
-        anterior = _ler_existente(destino, fresco, chave)
-        mudadas = _selecionar_novas(fresco, anterior, chave)
-        if mudadas.empty:
+        resultado = _atualizar_csv(destino, fresco)
+        if resultado.created:
+            logger.info("Criado %s com %d linhas", destino, resultado.rows)
+        elif not resultado.written:
             logger.info("%s já está atualizado", destino)
-            return mudadas
-
-        # Upsert: junta o antigo e o fresco e, nas chaves repetidas, fica a linha
-        # fresca (keep="last"), que traz os valores revistos.
-        fresco_txt = _chave_em_texto(fresco, chave)
-        junto = (
-            pd.concat([anterior, fresco_txt], ignore_index=True)
-            .drop_duplicates(subset=chave, keep="last")
-            .sort_values(_ordem_chave(chave))
-            .reset_index(drop=True)
-        )
-        # Uma coluna nova (ex. o primeiro sinal_conv) ou que deixou de vir fica
-        # no seu lugar, antes do valor, e não no fim.
-        junto = junto[_ordem_colunas(fresco.columns, anterior.columns)]
-        junto.to_csv(destino, index=False)
-        logger.info(
-            "Upsert de %d linhas novas/revistas em %s (%d linhas no total)",
-            len(mudadas),
-            destino,
-            len(junto),
-        )
-        return mudadas
+        else:
+            logger.info(
+                "Upsert de %d linhas novas/revistas em %s (%d linhas no total)",
+                len(resultado.changes),
+                destino,
+                resultado.rows,
+            )
+        return resultado.changes
 
     # -- Conversão -------------------------------------------------------- #
 
