@@ -208,7 +208,7 @@ class INEClient(BaseClient):
     logger = logger
 
     # Parâmetros HTTP independentes, todos com valor por omissão.
-    # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+    # ruff: ignore[too-many-parameters, too-many-positional-parameters]
     def __init__(
         self,
         lang: str = DEFAULT_LANG,
@@ -312,7 +312,7 @@ class INEClient(BaseClient):
 
     def _get(self, url: str, params: dict[str, Any]) -> str:
         # O erro HTTP vem de `raise_for_status`, não de um `raise` explícito.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method sends a GET and returns the answer's text, forcing UTF-8.
 
@@ -361,7 +361,7 @@ class INEClient(BaseClient):
 
     def metadados(self, varcd: str, lang: str | None = None) -> Metadados:
         # O ValueError vem de `_node`, não de um `raise` explícito aqui.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method reads and structures an indicator's metadata.
 
@@ -442,7 +442,7 @@ class INEClient(BaseClient):
         self, varcd: str, metadados: Metadados | None = None
     ) -> list[Categoria]:
         # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method returns the categories of the time dimension, in chronological order.
 
@@ -463,7 +463,7 @@ class INEClient(BaseClient):
 
     def titulo(self, varcd: str) -> str:
         # O ValueError vem de `metadados`, não de um `raise` explícito aqui.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method returns the indicator's name (a shortcut over ``metadados``).
 
@@ -553,7 +553,7 @@ class INEClient(BaseClient):
         self, varcd: str, lang: str | None = None, **filtros: str
     ) -> dict[str, Any]:
         # O ValueError vem de `_node`, não de um `raise` explícito aqui.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method makes a single data request and returns the decoded JSON.
 
@@ -605,7 +605,7 @@ class INEClient(BaseClient):
     ) -> pl.DataFrame: ...
 
     # Todos os argumentos depois de varcd são keyword-only e opcionais.
-    # ruff: ignore[too-many-arguments]
+    # ruff: ignore[too-many-parameters]
     def obter(
         self,
         varcd: str,
@@ -620,7 +620,7 @@ class INEClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         # Os ValueError vêm de `_validar_dims` e `_node`, não de um `raise` aqui.
-        # ruff: ignore[docstring-extraneous-exception]
+        # ruff: ignore[extraneous-docstring-exception]
         """
         This method fetches an indicator's series as a tidy DataFrame.
 
@@ -686,7 +686,7 @@ class INEClient(BaseClient):
         return _para_polars(df) if as_polars else df
 
     # Os mesmos argumentos de ``obter``, sem ``as_polars``.
-    # ruff: ignore[too-many-arguments]
+    # ruff: ignore[too-many-parameters]
     def _obter_pandas(
         self,
         varcd: str,
