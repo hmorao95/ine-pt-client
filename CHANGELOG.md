@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). `INEClient` subclasses
+  `BaseClient`, so every answer is now recorded with its time and hashes and
+  the client can record and replay snapshots. Files it writes through
+  `wrapkit.io.write_frame` are now the same bytes on every run and operating
+  system (CSV with `\n` line endings).
+
 ## [0.7.0] - 2026-12-19
 
 The first release on PyPI (`pip install ine-pt-client`). Versions 0.5.0 and
