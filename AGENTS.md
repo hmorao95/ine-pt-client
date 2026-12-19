@@ -49,7 +49,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-from PyPI (`wrapkit>=0.9,<0.10` in `pyproject.toml`): CLI logging and the `main()` runner
+from PyPI (`wrapkit>=0.10,<0.11` in `pyproject.toml`): CLI logging and the `main()` runner
 (given the Portuguese `Erro` / `Comando falhou` texts), the HTTP client base
 class (`wrapkit.client.BaseClient`: the session, User-Agent, timeouts,
 retries and throttle), Fire's code parsing, the tidy shape, polars
