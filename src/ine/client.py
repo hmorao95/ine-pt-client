@@ -631,7 +631,9 @@ class INEClient(BaseClient):
         período, ``datetime64[ns]`` sem fuso), as dimensões ``indicator``
         (o ``varcd``), ``geo`` (o ``geocod``, se existir) e ``dim_N`` (os
         códigos das restantes dimensões, em texto), ``value`` (``float64``) e
-        ``unit`` (a unidade de medida da metainformação, ``<NA>`` se não houver).
+        ``unit`` (a unidade de medida da metainformação com a potência de dez
+        dos valores, como ``Euro (€) x 10^6``; ``<NA>`` se não houver). Os
+        valores vêm como o INE os publica, sem os multiplicar pela potência.
         Os rótulos e os sinais de convenção ficam de fora; as linhas vêm
         ordenadas pelas dimensões e depois pela data.
 
@@ -733,7 +735,8 @@ class INEClient(BaseClient):
 
         if not periodos:
             logger.warning("varcd=%s: sem períodos para obter.", varcd)
-            return _formato_tidy(pd.DataFrame(), md.unidade) if tidy else pd.DataFrame()
+            vazio = pd.DataFrame()
+            return _formato_tidy(vazio, md.unidade_valores) if tidy else vazio
 
         frames: list[pd.DataFrame] = []
         pedidos = 0
@@ -771,7 +774,7 @@ class INEClient(BaseClient):
             len(periodos),
             pedidos,
         )
-        return _formato_tidy(df, md.unidade) if tidy else df
+        return _formato_tidy(df, md.unidade_valores) if tidy else df
 
     def _metadados_no_idioma(
         self, varcd: str, metadados: Metadados | None, lang: str

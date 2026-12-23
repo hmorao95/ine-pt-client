@@ -73,7 +73,7 @@ cliente = INEClient()  # lang="PT" by default; "EN" also works
 print(cliente.procurar("produção industrial base 2021")[["varcd", "nome"]])
 
 md = cliente.metadados("0011889")  # name, frequency, dimensions
-print(md.nome, md.periodicidade, md.unidade)
+print(md.nome, md.periodicidade, md.unidade_valores)
 for d in md.dimensoes:
     print(d.num, d.descricao, len(d.categorias))
 
@@ -149,11 +149,17 @@ df = cliente.obter("0011889", dims={3: ["17", "20"]}, tidy=True)
 | `geo` | Geography code (`geocod`), when the indicator has one |
 | `dim_N` | Code of every other dimension (string) |
 | `value` | `float64` (`NaN` for confidential cells) |
-| `unit` | Unit of measure from the metadata (`<NA>` when absent) |
+| `unit` | Unit of measure from the metadata, with the power of ten of the values (`Euro (€) x 10^6` for millions of euros; `<NA>` when absent) |
 
 These column names are in English (unlike the default output) so they line up
 with the other wrappers. Labels and convention signs are dropped; rows are
 sorted by the dimension columns, then `date`.
+
+INE publishes some indicators divided by a power of ten (`Potencia10` in its
+metadata), such as quarterly GDP in millions of euros. Values are returned as
+INE publishes them, never multiplied out. The default output has no unit
+column: read `cliente.metadados(varcd).unidade_valores`, which gives the same
+text as `unit` (`md.unidade` and `md.potencia10` hold the two parts).
 
 ### Polars
 
