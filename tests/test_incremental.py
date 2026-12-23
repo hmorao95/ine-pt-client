@@ -71,6 +71,20 @@ def test_update_csv_ciclo_completo(
     assert guardado["dim_3"].tolist() == [17] * 3 + [20] * 3
 
 
+def test_update_csv_unidade_com_potencia_revista_uma_vez(
+    cliente: INEClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This function checks that a tidy file whose unit lacks the power of ten is revised once."""
+    csv = tmp_path / "ipi.csv"
+    cliente.update_csv(csv, "0011889", tidy=True)
+    meta = json.loads(test_client._meta_json())
+    meta[0]["Potencia10"] = "6"
+    monkeypatch.setattr(test_client, "_meta_json", lambda: json.dumps(meta))
+    assert len(cliente.update_csv(csv, "0011889", tidy=True)) == 6
+    assert pd.read_csv(csv)["unit"].unique().tolist() == ["Índice x 10^6"]
+    assert cliente.update_csv(csv, "0011889", tidy=True).empty
+
+
 def test_update_csv_confidencial_e_idempotente(tmp_path: Path) -> None:
     """This function checks that confidential cells (NaN) do not count as revised on every run."""
     c = INEClient(pausa=0, pausa_lento=0)

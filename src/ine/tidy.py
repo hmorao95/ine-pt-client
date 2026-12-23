@@ -32,7 +32,7 @@ def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
 
     Args:
         df: Resultado de ``obter`` no formato de sempre (pode vir vazio).
-        unidade: Unidade de medida da metainformação, ou None.
+        unidade: Unidade dos valores (``Metadados.unidade_valores``), ou None.
 
     Returns:
         pd.DataFrame: O formato tidy, ordenado pelas dimensões e pela data.

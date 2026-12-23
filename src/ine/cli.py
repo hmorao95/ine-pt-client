@@ -123,12 +123,12 @@ def _resumo(md: Metadados) -> str:
         md (Metadados): Metainformação já lida.
 
     Returns:
-        str: Nome, periodicidade, unidade e dimensões (com as primeiras
-            categorias das dimensões não temporais).
+        str: Nome, periodicidade, unidade (com a potência de dez dos valores)
+            e dimensões (com as primeiras categorias das dimensões não temporais).
     """
     linhas = [
         f"varcd: {md.varcd} | {md.nome}",
-        f"periodicidade: {md.periodicidade} | {md.primeiro} a {md.ultimo} | unidade: {md.unidade}",
+        f"periodicidade: {md.periodicidade} | {md.primeiro} a {md.ultimo} | unidade: {md.unidade_valores}",
     ]
     for d in md.dimensoes:
         linhas.append(f"  dim {d.num}: {d.descricao} ({len(d.categorias)} categorias)")

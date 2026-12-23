@@ -80,6 +80,19 @@ def test_tidy_unidade_em_falta_e_confidencial(monkeypatch: pytest.MonkeyPatch) -
     assert len(df) == 6
 
 
+def test_tidy_unidade_com_potencia_de_dez(
+    cliente: INEClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This function checks that the unit names the power of ten and the values stay as published."""
+    antes = cliente.obter("0011889", tidy=True)
+    meta = json.loads(test_client._meta_json())
+    meta[0]["Potencia10"] = "6"
+    monkeypatch.setattr(test_client, "_meta_json", lambda: json.dumps(meta))
+    df = cliente.obter("0011889", tidy=True)
+    assert df["unit"].unique().tolist() == ["Índice x 10^6"]
+    assert df["value"].tolist() == antes["value"].tolist()
+
+
 def test_tidy_sem_periodos(cliente: INEClient) -> None:
     """This function checks that an empty window gives an empty tidy frame, but with the right columns."""
     df = cliente.obter("0011889", inicio="2030-01-01", tidy=True)

@@ -9,6 +9,7 @@ pelo Fire, através de ``cli([...])`` ou de ``fire.Fire(_Cli, command=[...])``.
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import io  # For the fake console streams
+import json  # For editing the fake metadata
 from pathlib import Path  # For the repository root and output paths
 from typing import Any, override  # For loose types and the overridden stream methods
 
@@ -31,6 +32,7 @@ from ine.cli import (
     _saidas_utf8,  # For switching redirected outputs to UTF-8
     cli,  # For the command's entry point
 )
+from tests import test_client  # For patching the fake metadata
 from tests.test_client import FakeAPI, FakeAPIErros  # For the simulated INE API
 from tests.test_tidy import COLUNAS_TIDY  # For the expected tidy columns
 
@@ -73,6 +75,16 @@ def test_cli_dados(fake: FakeAPI, capsys: pytest.CaptureFixture[str]) -> None:
 def test_main_continua_exportado() -> None:
     """This function checks that ``ine.main`` is still the CLI function, ``ine.cli.cli``."""
     assert ine.main is cli
+
+
+@pytest.mark.usefixtures("fake")
+def test_metadados_mostra_a_potencia_de_dez(monkeypatch: pytest.MonkeyPatch) -> None:
+    """This function checks that the unit printed by metadados names the power of ten."""
+    meta = json.loads(test_client._meta_json())
+    meta[0]["Potencia10"] = "6"
+    monkeypatch.setattr(test_client, "_meta_json", lambda: json.dumps(meta))
+    texto = fire.Fire(_Cli(), command=["metadados", "0011889"])
+    assert "unidade: Índice x 10^6" in texto
 
 
 def test_subcomandos(fake: FakeAPI) -> None:

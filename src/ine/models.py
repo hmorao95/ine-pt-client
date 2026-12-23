@@ -78,6 +78,28 @@ class Metadados:
     # à mão). Os rótulos dos períodos dependem dele (ver ``INEClient.obter``).
     lang: str | None = None
 
+    @property
+    def unidade_valores(self) -> str | None:
+        """
+        This method returns the unit the values are given in, with INE's power of ten.
+
+        O INE publica os valores divididos por uma potência de dez
+        (``potencia10``): com ``unidade`` ``"Euro (€)"`` e ``potencia10``
+        ``"6"``, os valores vêm em milhões de euros.
+
+        Returns:
+            str | None: ``unidade`` seguida da potência (``"Euro (€) x 10^6"``;
+                só ``"10^6"`` sem unidade), ou ``unidade`` tal e qual se a
+                potência faltar, for 0 ou não for um número inteiro.
+        """
+        try:
+            potencia = int(str(self.potencia10).strip())
+        except ValueError:
+            return self.unidade
+        if potencia == 0:
+            return self.unidade
+        return f"{self.unidade} x 10^{potencia}" if self.unidade else f"10^{potencia}"
+
     def dimensao(self, num: int) -> Dimensao | None:
         """
         This method returns the dimension with the given number.

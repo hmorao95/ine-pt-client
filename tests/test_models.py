@@ -3,6 +3,7 @@
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import pandas as pd  # For the expected period date
+import pytest  # For parametrisation
 
 from ine import Categoria, Dimensao, Metadados  # For the data classes under test
 from tests.test_client import _dim  # For looking up a dimension by number
@@ -23,6 +24,38 @@ def test_dimensao_helpers() -> None:
     assert d.codigos == ["17", "20"]
     assert d.por_codigo()["20"].descricao == "Químicos"
     assert d.por_descricao()["Pasta"].codigo == "17"
+
+
+@pytest.mark.parametrize(
+    ("unidade", "potencia10", "esperada"),
+    [
+        ("Euro (€)", "6", "Euro (€) x 10^6"),
+        ("Euro (€)", "-2", "Euro (€) x 10^-2"),
+        ("Euro (€)", "0", "Euro (€)"),
+        ("Euro (€)", "", "Euro (€)"),
+        ("Euro (€)", None, "Euro (€)"),
+        (None, "3", "10^3"),
+        (None, "0", None),
+    ],
+)
+def test_unidade_valores(
+    unidade: str | None, potencia10: str | None, esperada: str | None
+) -> None:
+    """This function checks that the unit of the values names INE's power of ten."""
+    md = Metadados(
+        varcd="X",
+        nome="n",
+        periodicidade=None,
+        primeiro=None,
+        ultimo=None,
+        unidade=unidade,
+        potencia10=potencia10,
+        decimais=None,
+        atualizado=None,
+        dimensoes=[],
+    )
+    assert md.unidade_valores == esperada
+    assert md.unidade == unidade
 
 
 def test_metadados_dimensao_e_dim_tempo() -> None:

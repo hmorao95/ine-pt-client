@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `unit` column of the tidy output (`tidy=True`) and the unit printed by
+  `ine metadados` now show the power of ten in which INE gives the values
+  (`Potencia10`). Quarterly GDP (`0013428`) is 82862.388 for the third quarter
+  of 2026 and was labelled `Euro (€)`; it is now labelled `Euro (€) x 10^6`.
+  Values are unchanged, and so is the unit of indicators without a power of ten.
+  **Stored tidy CSVs:** for indicators with a power of ten, the next
+  `update_csv()` rewrites the unit of the rows it fetches and reports them as
+  revised once, although no value changed. A window (`inicio`, `fim`) or a
+  dimension filter leaves the unit of the other stored rows as it was, so run
+  that update once without the window. `new_observations()` also returns those
+  rows once.
+
+### Added
+
+- `Metadados.unidade_valores`: the unit with the power of ten of the values,
+  for use with the default output, which has no unit column.
+
 ### Changed
 
 - `update_csv` runs on wrapkit's shared update, `wrapkit.incremental.update_frame`,
