@@ -376,7 +376,7 @@ by CAE division.
 
 If you use this package, please cite it (see CITATION.cff):
 
-> Morão, H. (2026). *ine-pt-client* (version 0.7.0). https://pypi.org/project/ine-pt-client/
+> Morão, H. (2026). *ine-pt-client* (version 0.8.0). https://pypi.org/project/ine-pt-client/
 
 ## Data and terms
 
