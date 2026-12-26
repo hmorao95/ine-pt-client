@@ -360,12 +360,14 @@ def acumulado() -> INEClient:
     return c
 
 
+@pytest.mark.parametrize("lang", ["PT", "EN"])
 @pytest.mark.parametrize("tidy", [False, True])
 def test_update_csv_acumulado_guarda_todos_os_meses(
-    acumulado: INEClient, tmp_path: Path, tidy: bool
+    acumulado: INEClient, tmp_path: Path, tidy: bool, lang: str
 ) -> None:
     """This function checks that the cumulative periods of a year are stored one by one, month after month."""
     csv = tmp_path / "exp.csv"
+    acumulado.lang = lang
     # O ficheiro cresce um mês de cada vez, como num uso mensal.
     for i, mes in enumerate(["2005-10", "2005-11", "2005-12", "2006-01", "2006-02"], 1):
         novas = acumulado.update_csv(csv, "0002743", fim=mes, tidy=tidy)

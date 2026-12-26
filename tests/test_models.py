@@ -59,17 +59,20 @@ def test_unidade_valores(
 
 
 @pytest.mark.parametrize(
-    ("unidade", "potencia10", "esperada"),
+    ("lang", "unidade", "potencia10", "esperada"),
     [
-        ("Euro (€)", "0", "Euro (€), year to date"),
-        ("Euro (€)", "3", "Euro (€) x 10^3, year to date"),
-        (None, None, "year to date"),
+        ("PT", "Euro (€)", "0", "Euro (€), acumulado desde janeiro"),
+        ("PT", "Euro (€)", "3", "Euro (€) x 10^3, acumulado desde janeiro"),
+        ("PT", None, None, "acumulado desde janeiro"),
+        (None, "Euro (€)", "0", "Euro (€), acumulado desde janeiro"),
+        ("EN", "Euro (€)", "0", "Euro (€), year to date"),
+        ("en", "Euro (€)", "3", "Euro (€) x 10^3, year to date"),
     ],
 )
 def test_unidade_valores_acumulados(
-    unidade: str | None, potencia10: str | None, esperada: str
+    lang: str | None, unidade: str | None, potencia10: str | None, esperada: str
 ) -> None:
-    """This function checks that the unit says when the values accumulate from January."""
+    """This function checks that the unit says, in its own language, when the values accumulate from January."""
     md = Metadados(
         varcd="X",
         nome="n",
@@ -81,6 +84,7 @@ def test_unidade_valores_acumulados(
         decimais=None,
         atualizado=None,
         dimensoes=[Dimensao(1, "tempo", [Categoria(1, "S18A202503", "x", "20250101")])],
+        lang=lang,
     )
     assert md.unidade_valores == esperada
 

@@ -24,8 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `inicio="2025-03"` dropped all of 2025 and `fim="2025-06"` kept the periods
     up to December.
 
-  In the tidy shape, `unit` now ends in `, year to date` for these indicators
-  (`Euro (€), year to date`), as do `Metadados.unidade_valores` and the unit that
+  In the tidy shape, `unit` now says that the values are cumulative
+  (`Euro (€), acumulado desde janeiro`, or `Euro (€), year to date` with
+  `lang="EN"`), as do `Metadados.unidade_valores` and the unit that
   `ine metadados` prints, so that the values do not pass for monthly ones.
 
   **Stored files of these ten indicators:**

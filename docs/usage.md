@@ -114,7 +114,7 @@ df = cliente.obter("0011889", dims={3: ["17", "20"]}, tidy=True)
 | `geo` | Geography code (`geocod`), when the indicator has one |
 | `dim_N` | Code of every other dimension (string) |
 | `value` | `float64` (`NaN` for confidential cells) |
-| `unit` | Unit of measure from the metadata, with the power of ten of the values (`Euro (€) x 10^6` for millions of euros; `<NA>` when absent), ending in `, year to date` for cumulative values |
+| `unit` | Unit of measure from the metadata, with the power of ten of the values (`Euro (€) x 10^6` for millions of euros; `<NA>` when absent), ending in `, acumulado desde janeiro` (`, year to date` with `lang="EN"`) for cumulative values |
 
 These column names are in English (unlike the default output) so they line up
 with the other wrappers. Labels and convention signs are dropped; rows are
@@ -135,8 +135,9 @@ periods of a year the same date, 1 January, so the client dates each one by its
 last month: `periodo` (and `date` in the tidy shape) is 2025-03-01, and `inicio`
 and `fim` compare with that month. The figure for March includes January and
 February. The default output says so in `periodo_label` (`Janeiro a Março de
-2025`), and in the tidy shape the unit ends in `year to date` (`Euro (€), year to
-date`), so that the values do not pass for monthly ones.
+2025`). In the tidy shape the unit says so, in the language of the answers:
+`Euro (€), acumulado desde janeiro`, or `Euro (€), year to date` with
+`lang="EN"`.
 
 ## Polars
 

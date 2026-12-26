@@ -109,7 +109,7 @@ def test_tidy_acumulado(cliente: INEClient) -> None:
         "2006-02-01",
     ]
     assert df["value"].tolist() == [100, 200, 300, 400, 500]
-    assert df["unit"].unique().tolist() == ["Euro (€), year to date"]
+    assert df["unit"].unique().tolist() == ["Euro (€), acumulado desde janeiro"]
 
 
 def test_tidy_sem_periodos(cliente: INEClient) -> None:

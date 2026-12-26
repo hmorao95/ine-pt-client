@@ -21,7 +21,8 @@ from wrapkit.incremental import (
 from wrapkit.io import write_frame  # For rewriting the CSV in the column order
 
 from ine.periods import (
-    _ACUMULADO,  # For recognising cumulative rows in the tidy shape
+    _ACUMULADO_EN,  # For recognising cumulative rows with an English unit
+    _ACUMULADO_PT,  # For recognising cumulative rows with a Portuguese unit
     _e_acumulado,  # For recognising cumulative period codes
     parse_periodo,  # For the date of a cumulative period
 )
@@ -261,10 +262,12 @@ def _linhas_acumuladas(df: pd.DataFrame) -> pd.Series:
         df: Linhas no formato tidy.
 
     Returns:
-        pd.Series: True onde a unidade termina em ``year to date``.
+        pd.Series: True onde a unidade termina em ``acumulado desde janeiro``
+            ou ``year to date``.
     """
     unidade = df[_TIDY_UNIDADE].astype("string")
-    return unidade.str.endswith(_ACUMULADO).fillna(value=False).astype(bool)
+    notas = (_ACUMULADO_PT, _ACUMULADO_EN)
+    return unidade.str.endswith(notas).fillna(value=False).astype(bool)
 
 
 def _recusar_tidy_acumulado_antigo(

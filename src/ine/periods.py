@@ -34,8 +34,10 @@ _CODIGO_TRIMESTRE_RE = re.compile(r"^S5A(\d{4})([1-4])$")
 # Código mensal acumulado do INE: S18A + ano + último mês (S18A202503, de janeiro
 # a março de 2025). A categ_ord é 1 de janeiro em todos os períodos do ano.
 _CODIGO_ACUMULADO_RE = re.compile(r"S18A\d{4}(?:0[1-9]|1[0-2])")
-# O que a unidade diz dos valores acumulados (ver ``Metadados.unidade_valores``).
-_ACUMULADO = "year to date"
+# O que a unidade diz dos valores acumulados, em português e em inglês, a língua
+# da unidade que o INE dá (ver ``Metadados.unidade_valores``).
+_ACUMULADO_PT = "acumulado desde janeiro"
+_ACUMULADO_EN = "year to date"
 # Rótulo semestral: '1.º Semestre de 2024' (PT) ou '2nd Semester 2024' (EN).
 _SEMESTRE_RE = re.compile(r"(\d)\s*\.?\s*[a-z]{0,2}\s*semest(?:re|er)")
 # Rótulo de um intervalo de anos ('2014 / 2015', '2023/2024', '2023-2024'), como

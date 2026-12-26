@@ -647,8 +647,8 @@ class INEClient(BaseClient):
 
         Um período mensal acumulado («Janeiro a Março de 2025») conta pelo seu
         último mês (2025-03-01) em ``periodo``, em ``date`` e nos limites
-        ``inicio`` e ``fim``; no formato tidy, a unidade termina em ``year to
-        date``.
+        ``inicio`` e ``fim``; no formato tidy, a unidade termina em
+        ``acumulado desde janeiro`` (``year to date`` com ``lang="EN"``).
 
         Args:
             varcd: Código do indicador.
