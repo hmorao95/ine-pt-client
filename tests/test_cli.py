@@ -163,6 +163,28 @@ def test_normalizar_dims() -> None:
     }
 
 
+@pytest.mark.parametrize("extensao", ["csv", "json", "parquet"])
+def test_obter_escrita_falhada_mantem_o_ficheiro(
+    fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extensao: str
+) -> None:
+    """This function checks that a write that fails halfway leaves the earlier file as it was, and nothing else."""
+    destino = tmp_path / f"ipi.{extensao}"
+    comando = ["obter", "0011889", "--out", str(destino)]
+    fire.Fire(_Cli(), command=comando)
+    antes = destino.read_bytes()
+
+    def falhar(_df: pd.DataFrame, caminho: Path, **_k: object) -> None:
+        Path(caminho).write_text("metade", encoding="utf-8")
+        msg = "disco cheio"
+        raise OSError(msg)
+
+    monkeypatch.setattr(pd.DataFrame, f"to_{extensao}", falhar)
+    with pytest.raises(OSError, match="disco cheio"):
+        fire.Fire(_Cli(), command=comando)
+    assert destino.read_bytes() == antes
+    assert [p.name for p in tmp_path.iterdir()] == [destino.name]
+
+
 @pytest.mark.parametrize("dims", ["{3: [17,", "3"])
 def test_dims_invalido_sai_com_erro(
     fake: FakeAPI, capsys: pytest.CaptureFixture[str], dims: str

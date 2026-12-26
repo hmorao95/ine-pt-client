@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `inicio` given as a NumPy integer, such as `df["periodo"].dt.year.max()`, means
   that year. It was read as 1970, so the whole series came back; 0.6.0 had
   corrected this for `int` only.
+- `ine obter --out` writes the file under a temporary name and renames it when it
+  is complete. A write that failed halfway (a full disk, a stopped program) used
+  to leave a cut file in place of an earlier good one. On Windows, the lines of
+  its CSV now end in `\n`, as in the files of `update_csv`.
 
 ### Changed
 
