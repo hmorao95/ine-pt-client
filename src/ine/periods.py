@@ -9,6 +9,7 @@ auxiliares ``_inicio_do_periodo`` e ``_fim_do_periodo`` convertem os limites
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import re  # For the period code and label patterns
+from numbers import Integral  # For recognising numpy integers as years
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 import pandas as pd  # For the period dates as Timestamps
@@ -192,7 +193,7 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
     pandas leria como AAMMDD: aqui conta como 2005-02-01. Um inteiro conta
     como o seu texto, como em :func:`_fim_do_periodo`: ``2005`` (ex.
     ``obter(inicio=2005)``) é 2005-01-01, não 2005 nanossegundos depois
-    de 1970.
+    de 1970; um inteiro do numpy (``df["periodo"].dt.year.max()``) também.
 
     Args:
         valor: Limite de início: ano, trimestre, mês, dia ou ``date``.
@@ -204,7 +205,7 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
     m = _LIMITE_AAAAMM_RE.match(texto)
     if m:
         return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
-    if isinstance(valor, int):
+    if isinstance(valor, Integral):
         # pd.Timestamp(2005) leria nanossegundos desde 1970.
         return pd.Timestamp(texto)
     return pd.Timestamp(valor)

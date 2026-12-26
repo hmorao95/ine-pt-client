@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every category of a dimension, as an empty list did before 0.4.0. These types
   now also work for dimension 1 (time), where they were sent as their printed
   text and INE refused the request.
+- `inicio` given as a NumPy integer, such as `df["periodo"].dt.year.max()`, means
+  that year. It was read as 1970, so the whole series came back; 0.6.0 had
+  corrected this for `int` only.
 
 ## [0.8.0] - 2026-12-24
 

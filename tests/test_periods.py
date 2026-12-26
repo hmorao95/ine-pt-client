@@ -4,6 +4,7 @@ from __future__ import annotations  # For postponed evaluation of annotations
 
 from datetime import date  # For date limits in the cases
 
+import numpy as np  # For limits given as numpy integers
 import pandas as pd  # For the expected Timestamps
 import pytest  # For parametrised cases
 
@@ -108,6 +109,9 @@ def test_fim_do_periodo(valor: str | int | date, esperado: str) -> None:
         ("2005Q2", "2005-04-01"),
         ("2005-06-15", "2005-06-15"),
         (2005, "2005-01-01"),  # inteiro (Fire): como o texto, não 1970
+        (np.int32(2005), "2005-01-01"),  # ano de uma coluna de datas do pandas
+        (np.int64(2005), "2005-01-01"),
+        (np.int64(200506), "2005-06-01"),
         ("2005", "2005-01-01"),
     ],
 )
