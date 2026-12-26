@@ -103,8 +103,10 @@ df = cliente.obter(
 | `sinal_conv`, `sinal_conv_desc` | Convention sign and its meaning, when present |
 | `valor` | Numeric value (`NaN` for confidential cells) |
 
-`dims` maps a dimension number to one code or a list of codes (a tuple or a set
-works too; a set is sent sorted). Dimension 1 is
+`dims` maps a dimension number to one code or a list of codes (a tuple, a set, a
+pandas Series or Index, a NumPy array or a generator works too; a set is sent
+sorted). An empty one raises `ValueError`, because INE would answer with every
+category. Dimension 1 is
 always time: if you pass `dims={1: [...]}` those periods are fetched as given;
 otherwise all periods from the metadata are used, clipped to `inicio`/`fim`.
 The other dimensions are filtered on the server.

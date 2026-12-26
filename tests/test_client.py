@@ -12,6 +12,7 @@ from __future__ import annotations  # For postponed evaluation of annotations
 import json  # For building and reading the fake JSON answers
 from typing import TYPE_CHECKING, Any  # For type-only imports and loose JSON types
 
+import numpy as np  # For codes given as an array
 import pandas as pd  # For the expected timestamps and frames
 import pytest  # For fixtures, raises checks and parametrisation
 import requests  # For the HTTP errors the fake responses raise
@@ -40,6 +41,8 @@ from ine.client import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable  # For the collection builders' type
+
     from ine import (
         Dimensao,  # For the dimension type in annotations
         Metadados,  # For the metadata type in annotations
@@ -1301,6 +1304,35 @@ def test_obter_aceita_tuplo_e_conjunto(cliente: INEClient) -> None:
     assert sorted(df["periodo_cod"].unique()) == ["S3A200501", "S3A200503"]
     with pytest.raises(ValueError, match="está vazio"):
         cliente.obter("0011889", dims={3: frozenset()})
+
+
+@pytest.mark.parametrize(
+    "criar",
+    [
+        pd.Series,
+        pd.Index,
+        np.array,
+        dict.fromkeys,
+        lambda cods: dict.fromkeys(cods).keys(),
+        lambda cods: (c for c in cods),
+    ],
+    ids=["Series", "Index", "array", "dict", "dict_keys", "gerador"],
+)
+def test_obter_aceita_qualquer_colecao_de_codigos(
+    cliente: INEClient, criar: Callable[[list[str]], Any]
+) -> None:
+    """This function checks that any collection is a list of codes, and an empty one is refused in any dimension."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    dims = {1: criar(["S3A200501", "S3A200502"]), 3: criar(["20", "17"])}
+    assert len(cliente.obter("0011889", dims=dims)) == 4
+    assert [(c["Dim1"], c["Dim3"]) for c in fake.chamadas] == [
+        ("S3A200501,S3A200502", "20,17")
+    ]
+    for num in (1, 3):
+        with pytest.raises(ValueError, match=rf"dims\[{num}\] está vazio"):
+            cliente.obter("0011889", dims={num: criar([])})
+    assert len(fake.chamadas) == 1
 
 
 def test_obter_metadados_de_outro_idioma_sao_relidos(cliente: INEClient) -> None:

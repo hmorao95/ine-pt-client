@@ -43,6 +43,10 @@ import dataclasses  # For copying the retry policy with new values
 import json  # For decoding the API's JSON answers
 import re  # For the patterns that pick the varcd out of catalogue links
 import time  # For timing each request
+from collections.abc import (
+    Iterable,  # For taking the codes of a dimension from any collection
+    Mapping,  # For the dimension filters
+)
 from pathlib import Path  # For the Parquet and CSV paths
 from types import MappingProxyType  # For the read-only per-host rate limit table
 from typing import (
@@ -80,10 +84,7 @@ from ine.tidy import _formato_tidy, _para_polars  # For the tidy and polars outp
 
 if TYPE_CHECKING:
     from collections.abc import (
-        Collection,  # For the dimension code collections
-        Iterable,  # For the codes joined into one parameter
         Iterator,  # For the generators of blocks and rows
-        Mapping,  # For the dimension filters
         Sequence,  # For the period lists cut into blocks
     )
     from datetime import date  # For date limits in annotations
@@ -584,7 +585,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = ...,
+        dims: Mapping[int, str | Iterable[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -599,7 +600,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = ...,
+        dims: Mapping[int, str | Iterable[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -615,7 +616,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = None,
+        dims: Mapping[int, str | Iterable[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -652,7 +653,8 @@ class INEClient(BaseClient):
         Args:
             varcd: Código do indicador.
             dims: Filtros por dimensão: número da dimensão -> código ou lista de
-                códigos (também tuplo ou conjunto; um conjunto vai ordenado).
+                códigos (também tuplo, conjunto, Series ou Index do pandas,
+                array do numpy ou outro iterável; um conjunto vai ordenado).
                 A dimensão 1 (tempo), se dada, fixa os períodos a obter;
                 as restantes filtram o pedido no servidor. Se None, obtém tudo.
             inicio: Data mínima (inclusive) para recortar os períodos; um ano,
@@ -680,7 +682,7 @@ class INEClient(BaseClient):
                 tidy acima. Vazio se o pedido for válido mas não houver dados.
 
         Raises:
-            ValueError: Se uma dimensão de ``dims`` tiver uma lista vazia, ou
+            ValueError: Se uma dimensão de ``dims`` não tiver códigos, ou
                 se o INE responder com um erro (ex. um código de indicador,
                 de período ou de categoria inválido); a mensagem traz o texto
                 do INE.
@@ -703,7 +705,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = None,
+        dims: Mapping[int, str | Iterable[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -719,9 +721,8 @@ class INEClient(BaseClient):
         """
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
-        _validar_dims(dims)
+        dims = _validar_dims(dims)
         md = self._metadados_no_idioma(varcd, metadados, lang)
-        dims = dict(dims or {})
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
         filtros_fixos = {
@@ -1222,17 +1223,17 @@ def _como_lista(x: object) -> list[Any]:
     """
     This function normalises to a list: INE returns either a bare dict or a list.
 
-    Serve também para os códigos de ``dims``: um tuplo ou um conjunto de
-    códigos é uma lista de códigos (o conjunto, ordenado, para que o pedido
-    seja sempre o mesmo), não um código só, que seguia como o seu ``repr``
-    (``"('S3A202401', 'S3A202402')"``). Um dict (nó do INE) ou um texto
-    continuam a ser um valor solto.
+    Serve também para os códigos de ``dims``: qualquer iterável de códigos
+    (tuplo, conjunto, Series, array, gerador, ...) é uma lista de códigos (o
+    conjunto, ordenado, para que o pedido seja sempre o mesmo), não um código
+    só, que seguia como o seu ``repr`` (``"('S3A202401', 'S3A202402')"``). Um
+    dict (nó do INE) ou um texto continuam a ser um valor solto.
 
     Args:
-        x: Valor solto, lista, tuplo, conjunto ou None.
+        x: Valor solto, lista ou outro iterável, ou None.
 
     Returns:
-        list[Any]: ``x`` se já for lista; os elementos de um tuplo, ou os de
+        list[Any]: ``x`` se já for lista; os elementos de outro iterável, os de
             um conjunto por ordem; ``[x]``; ou vazia se ``x`` for None.
     """
     if x is None:
@@ -1241,7 +1242,7 @@ def _como_lista(x: object) -> list[Any]:
         return x
     if isinstance(x, (set, frozenset)):
         return sorted(x, key=str)
-    if isinstance(x, tuple):
+    if isinstance(x, Iterable) and not isinstance(x, (str, Mapping)):
         return list(x)
     return [x]
 
@@ -1317,26 +1318,41 @@ def _por_pedir(
     return faltam
 
 
-def _validar_dims(dims: Mapping[int, str | Collection[str]] | None) -> None:
+def _validar_dims(
+    dims: Mapping[int, str | Iterable[str]] | None,
+) -> dict[int, str | list[Any]]:
     """
-    This function rejects a ``dims`` dimension without any code.
+    This function returns the codes of ``dims`` as text or lists, and rejects a dimension without any.
 
-    Uma lista vazia seguia como ``Dim3=`` e o servidor devolvia todas as
-    categorias (na dimensão 1, não se pedia nenhum período).
+    Uma seleção vazia, de qualquer tipo, seguia como ``Dim3=`` e o servidor
+    devolvia todas as categorias (na dimensão 1, não se pedia nenhum período).
+    Um gerador só se lê uma vez: daqui para a frente é uma lista.
 
     Args:
         dims: Filtros por dimensão, como em :meth:`INEClient.obter`.
 
+    Returns:
+        dict[int, str | list[Any]]: O código ou a lista de códigos de cada
+            dimensão (de um dicionário, as chaves).
+
     Raises:
         ValueError: Se uma dimensão tiver uma lista (ou texto) vazia.
     """
+    listas: dict[int, str | list[Any]] = {}
     for num, cods in (dims or {}).items():
-        if isinstance(cods, (str, list, tuple, set, frozenset)) and not cods:
+        codigos = (
+            cods
+            if isinstance(cods, str)
+            else _como_lista(cods.keys() if isinstance(cods, Mapping) else cods)
+        )
+        if not codigos:
             msg = (
                 f"dims[{num}] está vazio; indique pelo menos um código "
                 "ou omita a dimensão"
             )
             raise ValueError(msg)
+        listas[num] = codigos
+    return listas
 
 
 def _juntar(cods: str | Iterable[object]) -> str:

@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value and returned its rows as new on every run (since 0.2.0). `update_csv` was
   right. If you appended those rows to a file, it holds them more than once:
   remove the repeated rows.
+- An empty selection in `dims` raises `ValueError` whatever its type. An empty
+  pandas Series or Index, NumPy array, `dict` view or generator used to download
+  every category of a dimension, as an empty list did before 0.4.0. These types
+  now also work for dimension 1 (time), where they were sent as their printed
+  text and INE refused the request.
 
 ## [0.8.0] - 2026-12-24
 
