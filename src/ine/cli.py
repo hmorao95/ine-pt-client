@@ -496,9 +496,9 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
 
 def _codigo_texto(valor: str) -> str:
     """
-    This function returns a code as it was written, without a pair of quotes around it.
+    This function returns a code or a date as it was written, without a pair of quotes around it.
 
-    É a função de interpretação do Fire para ``varcd``. O interpretador do Fire
+    É a função de interpretação do Fire para ``varcd``, ``inicio`` e ``fim``. O interpretador do Fire
     converteria o texto num literal Python; esta mantém-no como texto. A forma
     habitual de contornar o Fire, pôr o valor entre aspas (``'"0011889"'``),
     continua a funcionar: retira-se um par de aspas iguais à volta do valor.
@@ -523,10 +523,16 @@ def _codigo_texto(valor: str) -> str:
 _literal_com_codigos = literal_keeping_codes
 
 
-#: Parâmetros da CLI que levam códigos e a função do Fire que os interpreta.
-#: O Fire lê cada argumento como literal Python quando pode; estas funções
-#: garantem que os zeros à esquerda chegam ao cliente.
-_PARAMETROS_CODIGO = {"varcd": _codigo_texto, "dims": _literal_com_codigos}
+#: Parâmetros da CLI que levam códigos ou datas e a função do Fire que os
+#: interpreta. O Fire lê cada argumento como literal Python quando pode; estas
+#: funções garantem que os zeros à esquerda chegam ao cliente, e que o mês
+#: ``2025.10`` não passa ao número ``2025.1``, que era janeiro.
+_PARAMETROS_CODIGO = {
+    "varcd": _codigo_texto,
+    "dims": _literal_com_codigos,
+    "inicio": _codigo_texto,
+    "fim": _codigo_texto,
+}
 
 
 def _manter_codigos_em_texto() -> None:

@@ -129,7 +129,8 @@ quarter or month counts from its first day (`inicio="2005"` is 2005-01-01,
 `"2005-06"` is 2005-06-01); an end given that way covers the whole period,
 through its last day (`fim="2005"` keeps all of 2005, `"2005-Q2"` and
 `"2005-06"` run through 2005-06-30). A day (`"2005-06-15"`) is that day. The
-same holds on the CLI, where `--fim 2005` keeps the whole of 2005.
+same holds on the CLI, where `--fim 2005` keeps the whole of 2005. Write the year
+first: a day that can be read two ways (`"01/09/2005"`) raises `ValueError`.
 
 Lower-level helpers are also exported: `obter_bruto` (one raw request),
 `parse_periodo` (INE period code or label to a date) and `to_number` (text to

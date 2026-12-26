@@ -9,7 +9,10 @@ auxiliares ``_inicio_do_periodo`` e ``_fim_do_periodo`` convertem os limites
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import re  # For the period code and label patterns
-from numbers import Integral  # For recognising numpy integers as years
+from numbers import (
+    Integral,  # For recognising numpy integers as years
+    Number,  # For refusing any other number as a limit
+)
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 import pandas as pd  # For the period dates as Timestamps
@@ -48,8 +51,17 @@ _ANO_RE = re.compile(r"(\d{4})")
 # pandas) ou AAAA-MM. Ver ``_fim_do_periodo``.
 _LIMITE_PERIODO_RE = re.compile(r"^\d{4}(?:-?[Qq][1-4]|-\d{1,2})?$")
 # Limite dado ao mês em seis algarismos (AAAAMM, ex. 200502), que o
-# ``pd.Timestamp`` leria como AAMMDD (2020-05-02). Ver ``_inicio_do_periodo``.
+# ``pd.Timestamp`` leria como AAMMDD (2020-05-02). Ver ``_texto_do_limite``.
 _LIMITE_AAAAMM_RE = re.compile(r"^(\d{4})(\d{2})$")
+# Limite dado ao trimestre de outra forma (3T2025, 2025T3, 3Q2025): com um T, o
+# ``pd.Timestamp`` leria março (3T2025) e não julho.
+_LIMITE_TRIMESTRE_RE = re.compile(
+    r"([1-4])\s*[QT]\s*(\d{4})|(\d{4})-?T([1-4])", re.IGNORECASE
+)
+# Limite dado a um dia com o ano no fim (01/09/2025, 1.9.25).
+_LIMITE_ANO_NO_FIM_RE = re.compile(
+    r"(\d{1,2})[-/. ]+(\d{1,2})[-/. ]+(\d{4}|\d{2})(?!\d)"
+)
 
 _MESES = {
     "janeiro": 1,
@@ -83,6 +95,7 @@ _MONTHS = {
 _TRIMESTRES_ANO = 4
 _SEMESTRES_ANO = 2
 _MESES_ANO = 12
+_ALGARISMOS_ANO = 4
 
 
 def _e_acumulado(codigo: object) -> bool:
@@ -186,16 +199,55 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     return pd.NaT
 
 
+def _texto_do_limite(valor: str | date | int) -> str:
+    """
+    This function returns a limit as text, and refuses one that can be read as two dates.
+
+    Um mês em seis algarismos (``200502``), que o pandas leria como AAMMDD,
+    passa a ``2005-02``, e um trimestre como ``3T2025`` a ``2025-Q3``. Um dia
+    com o ano no fim só serve se tiver uma leitura: o pandas põe o mês
+    primeiro quando pode (``01/09/2025`` era 9 de janeiro) e o dia quando não
+    pode (``30/09/2025``). Um número que não seja inteiro (``2025.0``) contaria
+    nanossegundos desde 1970.
+
+    Args:
+        valor: O limite ``inicio`` ou ``fim``.
+
+    Returns:
+        str: O texto do limite, sem espaços à volta.
+
+    Raises:
+        ValueError: Se o dia e o mês puderem trocar de lugar, se o ano tiver só
+            dois algarismos, ou se for um número que não seja inteiro.
+    """
+    texto = str(valor).strip()
+    if m := _LIMITE_AAAAMM_RE.match(texto):
+        return f"{m[1]}-{m[2]}"
+    if m := _LIMITE_TRIMESTRE_RE.fullmatch(texto):
+        return f"{m[2] or m[3]}-Q{m[1] or m[4]}"
+    ambiguo = isinstance(valor, Number) and not isinstance(valor, Integral)
+    if m := _LIMITE_ANO_NO_FIM_RE.match(texto):
+        dia_mes = {int(m[1]), int(m[2])}
+        trocaveis = len(dia_mes) > 1 and max(dia_mes) <= _MESES_ANO
+        ambiguo = trocaveis or len(m[3]) < _ALGARISMOS_ANO
+    if ambiguo:
+        msg = (
+            f"data ambígua: {valor!r}; escreva-a a começar pelo ano: 2025-09-01 "
+            "(dia), 2025-09 (mês), 2025-Q3 (trimestre) ou 2025 (ano)"
+        )
+        raise ValueError(msg)
+    return texto
+
+
 def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
     """
     This function converts the ``inicio`` limit into the first day of the period it names.
 
-    É ``pd.Timestamp(valor)``, exceto para um mês em seis algarismos
-    (``200502`` ou o inteiro que o Fire produz de ``--inicio 200502``), que o
-    pandas leria como AAMMDD: aqui conta como 2005-02-01. Um inteiro conta
-    como o seu texto, como em :func:`_fim_do_periodo`: ``2005`` (ex.
-    ``obter(inicio=2005)``) é 2005-01-01, não 2005 nanossegundos depois
-    de 1970; um inteiro do numpy (``df["periodo"].dt.year.max()``) também.
+    Um inteiro conta como o seu texto, como em :func:`_fim_do_periodo`:
+    ``2005`` (ex. ``obter(inicio=2005)``) é 2005-01-01, não 2005 nanossegundos
+    depois de 1970; um inteiro do numpy (``df["periodo"].dt.year.max()``)
+    também. As formas aceites são as de :func:`_texto_do_limite`, que recusa
+    com ``ValueError`` uma data ambígua (``01/09/2025``).
 
     Args:
         valor: Limite de início: ano, trimestre, mês, dia ou ``date``.
@@ -203,14 +255,8 @@ def _inicio_do_periodo(valor: str | date | int) -> pd.Timestamp:
     Returns:
         pd.Timestamp: O primeiro dia do período (à meia-noite).
     """
-    texto = str(valor).strip()
-    m = _LIMITE_AAAAMM_RE.match(texto)
-    if m:
-        return pd.Timestamp(year=int(m.group(1)), month=int(m.group(2)), day=1)
-    if isinstance(valor, Integral):
-        # pd.Timestamp(2005) leria nanossegundos desde 1970.
-        return pd.Timestamp(texto)
-    return pd.Timestamp(valor)
+    texto = _texto_do_limite(valor)
+    return pd.Timestamp(texto if isinstance(valor, (str, Integral)) else valor)
 
 
 def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
@@ -221,8 +267,9 @@ def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
     ano, trimestre ou mês cobre o período inteiro, até ao seu último dia
     (``2005`` -> 2005-12-31, ``2005-Q2``/``2005Q2`` -> 2005-06-30,
     ``2005-06``/``200506`` -> 2005-06-30). Um dia (ou ``date``) é esse dia,
-    como antes. Aceita também o inteiro que o Fire produz de ``--fim 2005``.
+    como antes. Um inteiro (``2005``, ``20050615``) conta como o seu texto.
     O ``inicio`` usa :func:`_inicio_do_periodo` (o primeiro dia do período).
+    Uma data ambígua é recusada (:func:`_texto_do_limite`).
 
     Args:
         valor: Limite final: ano, trimestre, mês, dia ou ``date``.
@@ -231,12 +278,8 @@ def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
         pd.Timestamp: O último dia do período (à meia-noite, como as datas de
             ``periodo``), ou ``pd.Timestamp(valor)`` para um dia.
     """
-    texto = str(valor).strip()
-    m = _LIMITE_AAAAMM_RE.match(texto)
-    if m:
-        # AAAAMM é um mês, não AAMMDD.
-        texto = f"{m.group(1)}-{m.group(2)}"
+    texto = _texto_do_limite(valor)
     if _LIMITE_PERIODO_RE.match(texto):
         # Period("2005").end_time é 2005-12-31 23:59:59.999...: fica o dia.
         return pd.Period(texto).end_time.normalize()
-    return pd.Timestamp(valor)
+    return pd.Timestamp(texto if isinstance(valor, (str, Integral)) else valor)

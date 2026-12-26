@@ -722,6 +722,9 @@ class INEClient(BaseClient):
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
         dims = _validar_dims(dims)
+        # Lidos antes de qualquer pedido, para que uma data ambígua falhe já.
+        primeiro = None if inicio is None else _inicio_do_periodo(inicio)
+        ultimo = None if fim is None else _fim_do_periodo(fim)
         md = self._metadados_no_idioma(varcd, metadados, lang)
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
@@ -737,13 +740,13 @@ class INEClient(BaseClient):
             periodos = [str(c) for c in _como_lista(dims[1])]
         else:
             periodos = [c.codigo for c in cats]
-            if inicio is not None:
-                ini = _inicio_do_periodo(inicio)
-                periodos = [c.codigo for c in cats if c.data >= ini]
-            if fim is not None:
-                f = _fim_do_periodo(fim)
+            if primeiro is not None:
+                periodos = [c.codigo for c in cats if c.data >= primeiro]
+            if ultimo is not None:
                 periodos = [
-                    p for p in periodos if parse_periodo(p, ord_por_cod.get(p)) <= f
+                    p
+                    for p in periodos
+                    if parse_periodo(p, ord_por_cod.get(p)) <= ultimo
                 ]
 
         if not periodos:
@@ -775,10 +778,10 @@ class INEClient(BaseClient):
         if frames:
             df = pd.concat(frames, ignore_index=True)
             # Recorta a janela também no resultado (o modo dims[1] não a aplicou).
-            if inicio is not None:
-                df = df[df["periodo"] >= _inicio_do_periodo(inicio)]
-            if fim is not None:
-                df = df[df["periodo"] <= _fim_do_periodo(fim)]
+            if primeiro is not None:
+                df = df[df["periodo"] >= primeiro]
+            if ultimo is not None:
+                df = df[df["periodo"] <= ultimo]
             df = df.reset_index(drop=True)
         logger.info(
             "varcd=%s: obtidas %d linhas (%d período(s)) em %d pedido(s)",

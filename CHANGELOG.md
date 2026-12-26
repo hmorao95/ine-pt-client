@@ -61,6 +61,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `inicio` given as a NumPy integer, such as `df["periodo"].dt.year.max()`, means
   that year. It was read as 1970, so the whole series came back; 0.6.0 had
   corrected this for `int` only.
+- A date in `inicio` or `fim` that can be read two ways raises `ValueError`,
+  before any request. `01/09/2025` was read as 9 January without a warning, while
+  `30/09/2025` was, and still is, 30 September. A year in two digits
+  (`30/09/25`) and a number that is not whole (`2025.0`, read as 1970) are
+  refused too. Some other spellings were read wrongly and are now right:
+  - `3T2025` and `2025T3` are the third quarter; they were read as March.
+    `fim="3Q2025"` runs to the end of September; it stopped at 1 July;
+  - `fim=20250930`, as a number, is that day; it was read as 1970;
+  - on the command line, `--inicio 2025.10` is October; it was read as January.
+
+  **Extracts made with such dates** may cover other months than meant: fetch them
+  again with the date written year first.
 - `ine obter --out` writes the file under a temporary name and renames it when it
   is complete. A write that failed halfway (a full disk, a stopped program) used
   to leave a cut file in place of an earlier good one. On Windows, the lines of
