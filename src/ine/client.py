@@ -401,7 +401,10 @@ class INEClient(BaseClient):
                 num = int(rec["dim_num"])
                 cat = Categoria(
                     dim_num=num,
-                    codigo=str(rec.get("categ_cod") or rec.get("cat_id") or ""),
+                    # O código dos filtros e dos dados é o cat_id; o categ_cod
+                    # difere em poucas categorias (INTRA_UE27_2007) e o INE
+                    # recusa-o num filtro.
+                    codigo=str(rec.get("cat_id") or rec.get("categ_cod") or ""),
                     descricao=str(rec.get("categ_dsg") or ""),
                     ordem=(
                         str(rec["categ_ord"])

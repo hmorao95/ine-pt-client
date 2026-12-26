@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     updated) have 1 January in `periodo`: fetch them again, or use `periodo_cod`.
 
   Other indicators are unchanged.
+- `metadados()` and `ine metadados` give the category codes that INE accepts in
+  a filter and writes in the data (`cat_id`, no longer `categ_cod`). In the
+  indicators by country of destination (two were checked) the two differ for the
+  aggregates of the 27 member states of 2007 to 2013: `INTRA_UE27` and
+  `EXTRA_UE27` were shown as `INTRA_UE27_2007` and `EXTRA_UE27_2007`, and INE
+  refused a request with those codes or with the full list from the metadata.
 - `new_observations` with a CSV path read the code `NA` (Namibia) as a missing
   value and returned its rows as new on every run (since 0.2.0). `update_csv` was
   right. If you appended those rows to a file, it holds them more than once:

@@ -685,6 +685,15 @@ def test_obter_acumulado_recorta_pelo_ultimo_mes(
     assert df["periodo"].dt.strftime("%Y%m").unique().tolist() == esperados
 
 
+def test_metadados_dao_os_codigos_dos_filtros(cliente: INEClient) -> None:
+    """This function checks that the metadata's codes are those of the filters and the rows (``cat_id``)."""
+    _ligar(cliente, FakeAPIAcumulado())
+    md = cliente.metadados("0002743")
+    assert _dim(md, 2).codigos == ["ES", "NA", "INTRA_UE"]
+    df = cliente.obter("0002743", dims={2: _dim(md, 2).codigos}, metadados=md)
+    assert set(df["geocod"]) == set(_dim(md, 2).por_codigo())
+
+
 def test_obter_confidencial(cliente: INEClient) -> None:
     """This function checks that confidential cells become NaN, with the reason in sinal_conv_desc."""
     fake = FakeAPI(confidencial=True)
