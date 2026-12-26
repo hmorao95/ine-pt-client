@@ -22,7 +22,7 @@ from ine.parsing import sem_acentos, to_number  # For re-exporting the parsing h
 from ine.periods import parse_periodo  # For re-exporting the period parser
 
 # Manter em sincronia com [project.version] no pyproject.toml e CITATION.cff.
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 # __all__ define a API suportada e o que `from ine import *` expõe.
 __all__ = [

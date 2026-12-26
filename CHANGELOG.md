@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 ### Fixed
 
 - Monthly cumulative indicators (INE's *Mensal acumulado*: each value runs from
@@ -573,7 +575,8 @@ in this release.
   behaviour change: `_tidy` became a `staticmethod`, the request-mode flag is
   initialised in `__init__`, and the CLI `main` accepts an optional `argv`.
 
-[Unreleased]: https://github.com/hmorao95/ine-pt-client/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/hmorao95/ine-pt-client/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hmorao95/ine-pt-client/compare/v0.5.0...v0.6.0
