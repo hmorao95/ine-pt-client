@@ -273,7 +273,10 @@ too.
 
 Codes keep their leading zeros: `varcd` is passed on exactly as typed, and a
 bare number with a leading zero in `--dims` stays text, so
-`--dims '{3: [01, 02]}'` filters on the codes `01` and `02`.
+`--dims '{3: [01, 02]}'` filters on the codes `01` and `02`. Put quotes around a
+code that starts with a digit and has a letter, as in
+`--dims '{2: ["16E0603"]}'` (Coimbra): without them it is read as a number (16
+times a power of ten) or not at all, and the command fails.
 
 The earlier form without a subcommand, `ine VARCD [--dados] [--inicio ...]
 [--fim ...] [--lang ...]`, still works: it runs `inspecionar`.

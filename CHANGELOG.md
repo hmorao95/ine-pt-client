@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that year. It was read as 1970, so the whole series came back; 0.6.0 had
   corrected this for `int` only.
 
+### Changed
+
+- The README says that a code with digits and letters needs quotes in `--dims`
+  (`'{2: ["16E0603"]}'`).
+
 ## [0.8.0] - 2026-12-24
 
 ### Fixed
