@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `new_observations` with a CSV path read the code `NA` (Namibia) as a missing
+  value and returned its rows as new on every run (since 0.2.0). `update_csv` was
+  right. If you appended those rows to a file, it holds them more than once:
+  remove the repeated rows.
+
 ## [0.8.0] - 2026-12-24
 
 ### Fixed

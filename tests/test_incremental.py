@@ -17,7 +17,11 @@ from wrapkit.incremental import SchemaChangeError  # For the refused change of c
 from ine import META_URL, INEClient  # For matching metadata requests and the client
 from ine.incremental import _ler_existente  # For reading an earlier CSV extraction
 from tests import test_client  # For the sample values and metadata of the fake API
-from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
+from tests.test_client import (
+    FakeAPI,  # For the simulated INE API
+    FakeAPIAcumulado,  # For the simulated cumulative indicator
+    _ligar,  # For connecting the client to them
+)
 
 if TYPE_CHECKING:
     from pathlib import Path  # For the temporary CSV paths
@@ -346,3 +350,24 @@ def test_update_csv_mesmos_bytes(cliente: INEClient, tmp_path: Path) -> None:
     cliente.update_csv(de_uma_vez, "0011889")
     assert b"\r\n" not in aos_poucos.read_bytes()
     assert aos_poucos.read_bytes() == de_uma_vez.read_bytes()
+
+
+@pytest.fixture
+def acumulado() -> INEClient:
+    """This function returns a client connected to the simulated cumulative indicator."""
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPIAcumulado())
+    return c
+
+
+@pytest.mark.parametrize("tidy", [False])
+def test_new_observations_codigo_na_nao_e_valor_em_falta(
+    acumulado: INEClient, tmp_path: Path, tidy: bool
+) -> None:
+    """This function checks that the country code ``NA`` read from a CSV stays a code."""
+    csv = tmp_path / "exp.csv"
+    acumulado.update_csv(csv, "0002743", dims={2: ["ES", "NA"]}, tidy=tidy)
+    novas = acumulado.new_observations(
+        csv, "0002743", dims={2: ["ES", "NA"]}, tidy=tidy
+    )
+    assert novas.empty

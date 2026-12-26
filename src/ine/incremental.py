@@ -124,7 +124,13 @@ def _ler_existente(
         if not caminho.exists():
             return fresco.iloc[0:0].copy()
         try:
-            df = pd.read_csv(caminho, dtype=dict.fromkeys(chave, str))
+            # Só um campo vazio é um valor em falta: "NA" é o código da Namíbia.
+            df = pd.read_csv(
+                caminho,
+                dtype=dict.fromkeys(chave, str),
+                keep_default_na=False,
+                na_values=[""],
+            )
         except pd.errors.EmptyDataError:
             return fresco.iloc[0:0].copy()
     else:

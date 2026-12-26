@@ -267,10 +267,109 @@ def cliente() -> INEClient:
     return INEClient(pausa=0, pausa_lento=0)
 
 
-def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
+def _ligar(cliente: INEClient, fake: FakeAPI | FakeAPIAcumulado) -> None:
     """This function connects the client to the simulated API, replacing the HTTP access."""
     # Substituir o método na instância é o objetivo deste duplo de teste.
     cliente._get = fake.get  # type: ignore[method-assign]
+
+
+class FakeAPIAcumulado:
+    """
+    This class simulates a monthly cumulative indicator (exports from January to a month).
+
+    Como no INE: todos os períodos de um ano têm a mesma ``categ_ord`` (1 de
+    janeiro), há um país com o código ``NA`` e a União Europeia tem um
+    ``categ_cod`` diferente do ``cat_id``, que é o código dos filtros e dos
+    dados. Um código que não seja um ``cat_id`` dá a resposta de erro do INE.
+    """
+
+    #: Código e rótulo de cada período; o valor em ES é a posição, vezes 100.
+    PERIODOS = (
+        ("S18A200510", "Janeiro a Outubro de 2005"),
+        ("S18A200511", "Janeiro a Novembro de 2005"),
+        ("S18A200512", "Janeiro a Dezembro de 2005"),
+        ("S18A200601", "Janeiro de 2006"),
+        ("S18A200602", "Janeiro a Fevereiro de 2006"),
+    )
+    #: ``cat_id``, ``categ_cod`` e nome de cada país de destino.
+    PAISES = (
+        ("ES", "ES", "Espanha"),
+        ("NA", "NA", "Namíbia"),
+        ("INTRA_UE", "INTRA_UE_2004", "União Europeia (2004 a 2006)"),
+    )
+
+    def __init__(self) -> None:
+        """This method starts with no recorded requests."""
+        self.chamadas: list[dict[str, Any]] = []
+
+    def _meta(self) -> str:
+        """This method returns the indicator's metadata."""
+        categorias = {
+            f"Dim_Num1_{cod}": [
+                {
+                    "dim_num": "1",
+                    "cat_id": cod,
+                    "categ_cod": cod,
+                    "categ_dsg": rotulo,
+                    "categ_ord": f"{cod[4:8]}0101",
+                }
+            ]
+            for cod, rotulo in self.PERIODOS
+        } | {
+            f"Dim_Num2_{cat_id}": [
+                {
+                    "dim_num": "2",
+                    "cat_id": cat_id,
+                    "categ_cod": categ_cod,
+                    "categ_dsg": nome,
+                }
+            ]
+            for cat_id, categ_cod, nome in self.PAISES
+        }
+        node = {
+            "IndicadorCod": "0002743",
+            "IndicadorNome": "Exportações por país; Mensal acumulado",
+            "Periodic": "Mensal acumulado",
+            "UnidadeMedida": "Euro (€)",
+            "Potencia10": "0",
+            "Dimensoes": {
+                "Descricao_Dim": [
+                    {"dim_num": "1", "abrv": "Período (Mensal acumulado)"},
+                    {"dim_num": "2", "abrv": "Local de destino"},
+                ],
+                "Categoria_Dim": [categorias],
+            },
+        }
+        return json.dumps([node], ensure_ascii=False)
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """This method answers a metadata or data request as the real API does."""
+        if url == META_URL:
+            return self._meta()
+        self.chamadas.append(dict(params))
+        codigos = [cod for cod, _ in self.PERIODOS]
+        paises = [cat_id for cat_id, _, _ in self.PAISES]
+        # Um filtro vazio (Dim2=) devolve todas as categorias.
+        pedidos = params["Dim1"].split(",")
+        destinos = params["Dim2"].split(",") if params.get("Dim2") else paises
+        if not {*pedidos, *destinos} <= {*codigos, *paises}:
+            return _erro("(PT) Código(s) não válido(s) para o indicador")
+        dados = {
+            rotulo: [
+                {
+                    "geocod": pais,
+                    "geodsg": nome,
+                    "valor": str((codigos.index(cod) + 1) * 100 + paises.index(pais)),
+                }
+                for pais, _, nome in self.PAISES
+                if pais in destinos
+            ]
+            for cod, rotulo in self.PERIODOS
+            if cod in pedidos
+        }
+        return json.dumps(
+            [{"IndicadorCod": "0002743", "Dados": dados}], ensure_ascii=False
+        )
 
 
 def _dim(md: Metadados, num: int) -> Dimensao:

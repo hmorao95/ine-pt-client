@@ -151,6 +151,10 @@ novas = cliente.update_csv("ipi.csv", "0011889", dims={3: ["17", "20"]})
 delta = cliente.new_observations(df_antigo, "0011889", include_revisions=True)
 ```
 
+For a series by country, give `new_observations` the CSV path rather than a frame
+read with pandas' defaults: `pandas.read_csv` turns the code `NA` (Namibia) into a
+missing value.
+
 Use the same shape (`tidy` or not) for a given file.
 
 ## Parquet
