@@ -12,6 +12,7 @@ from __future__ import annotations  # For postponed evaluation of annotations
 import json  # For building and reading the fake JSON answers
 from typing import TYPE_CHECKING, Any  # For type-only imports and loose JSON types
 
+import numpy as np  # For codes given as an array
 import pandas as pd  # For the expected timestamps and frames
 import pytest  # For fixtures, raises checks and parametrisation
 import requests  # For the HTTP errors the fake responses raise
@@ -40,6 +41,9 @@ from ine.client import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable  # For the collection builders' type
+    from pathlib import Path  # For the temporary Parquet path
+
     from ine import (
         Dimensao,  # For the dimension type in annotations
         Metadados,  # For the metadata type in annotations
@@ -267,10 +271,109 @@ def cliente() -> INEClient:
     return INEClient(pausa=0, pausa_lento=0)
 
 
-def _ligar(cliente: INEClient, fake: FakeAPI) -> None:
+def _ligar(cliente: INEClient, fake: FakeAPI | FakeAPIAcumulado) -> None:
     """This function connects the client to the simulated API, replacing the HTTP access."""
     # Substituir o método na instância é o objetivo deste duplo de teste.
     cliente._get = fake.get  # type: ignore[method-assign]
+
+
+class FakeAPIAcumulado:
+    """
+    This class simulates a monthly cumulative indicator (exports from January to a month).
+
+    Como no INE: todos os períodos de um ano têm a mesma ``categ_ord`` (1 de
+    janeiro), há um país com o código ``NA`` e a União Europeia tem um
+    ``categ_cod`` diferente do ``cat_id``, que é o código dos filtros e dos
+    dados. Um código que não seja um ``cat_id`` dá a resposta de erro do INE.
+    """
+
+    #: Código e rótulo de cada período; o valor em ES é a posição, vezes 100.
+    PERIODOS: tuple[tuple[str, str], ...] = (
+        ("S18A200510", "Janeiro a Outubro de 2005"),
+        ("S18A200511", "Janeiro a Novembro de 2005"),
+        ("S18A200512", "Janeiro a Dezembro de 2005"),
+        ("S18A200601", "Janeiro de 2006"),
+        ("S18A200602", "Janeiro a Fevereiro de 2006"),
+    )
+    #: ``cat_id``, ``categ_cod`` e nome de cada país de destino.
+    PAISES = (
+        ("ES", "ES", "Espanha"),
+        ("NA", "NA", "Namíbia"),
+        ("INTRA_UE", "INTRA_UE_2004", "União Europeia (2004 a 2006)"),
+    )
+
+    def __init__(self) -> None:
+        """This method starts with no recorded requests."""
+        self.chamadas: list[dict[str, Any]] = []
+
+    def _meta(self) -> str:
+        """This method returns the indicator's metadata."""
+        categorias = {
+            f"Dim_Num1_{cod}": [
+                {
+                    "dim_num": "1",
+                    "cat_id": cod,
+                    "categ_cod": cod,
+                    "categ_dsg": rotulo,
+                    "categ_ord": f"{cod[4:8]}0101",
+                }
+            ]
+            for cod, rotulo in self.PERIODOS
+        } | {
+            f"Dim_Num2_{cat_id}": [
+                {
+                    "dim_num": "2",
+                    "cat_id": cat_id,
+                    "categ_cod": categ_cod,
+                    "categ_dsg": nome,
+                }
+            ]
+            for cat_id, categ_cod, nome in self.PAISES
+        }
+        node = {
+            "IndicadorCod": "0002743",
+            "IndicadorNome": "Exportações por país; Mensal acumulado",
+            "Periodic": "Mensal acumulado",
+            "UnidadeMedida": "Euro (€)",
+            "Potencia10": "0",
+            "Dimensoes": {
+                "Descricao_Dim": [
+                    {"dim_num": "1", "abrv": "Período (Mensal acumulado)"},
+                    {"dim_num": "2", "abrv": "Local de destino"},
+                ],
+                "Categoria_Dim": [categorias],
+            },
+        }
+        return json.dumps([node], ensure_ascii=False)
+
+    def get(self, url: str, params: dict[str, Any]) -> str:
+        """This method answers a metadata or data request as the real API does."""
+        if url == META_URL:
+            return self._meta()
+        self.chamadas.append(dict(params))
+        codigos = [cod for cod, _ in self.PERIODOS]
+        paises = [cat_id for cat_id, _, _ in self.PAISES]
+        # Um filtro vazio (Dim2=) devolve todas as categorias.
+        pedidos = params["Dim1"].split(",")
+        destinos = params["Dim2"].split(",") if params.get("Dim2") else paises
+        if not {*pedidos, *destinos} <= {*codigos, *paises}:
+            return _erro("(PT) Código(s) não válido(s) para o indicador")
+        dados = {
+            rotulo: [
+                {
+                    "geocod": pais,
+                    "geodsg": nome,
+                    "valor": str((codigos.index(cod) + 1) * 100 + paises.index(pais)),
+                }
+                for pais, _, nome in self.PAISES
+                if pais in destinos
+            ]
+            for cod, rotulo in self.PERIODOS
+            if cod in pedidos
+        }
+        return json.dumps(
+            [{"IndicadorCod": "0002743", "Dados": dados}], ensure_ascii=False
+        )
 
 
 def _dim(md: Metadados, num: int) -> Dimensao:
@@ -549,6 +652,26 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
     assert len(cliente.obter("0011889", inicio="2005")["periodo_cod"].unique()) == 3
 
 
+def test_inicio_depois_de_fim_nao_apaga_o_ficheiro(
+    cliente: INEClient, tmp_path: Path
+) -> None:
+    """This function checks that exchanged dates are refused before any request and leave an earlier file as it was."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    destino = cliente.to_parquet(
+        tmp_path / "ipi.parquet", "0011889", inicio="2005-02", fim="2005"
+    )
+    antes, pedidos = destino.read_bytes(), len(fake.chamadas)
+    assert set(pd.read_parquet(destino)["periodo_cod"]) == {"S3A200502", "S3A200503"}
+    with pytest.raises(ValueError, match=r"inicio \(2005-03\) é posterior a fim"):
+        cliente.to_parquet(destino, "0011889", inicio="2005-03", fim="2005-02")
+    assert destino.read_bytes() == antes
+    assert len(fake.chamadas) == pedidos
+    # O mesmo mês nos dois limites é uma janela de um mês.
+    df = cliente.obter("0011889", inicio="2005-02", fim="2005-02")
+    assert df["periodo_cod"].unique().tolist() == ["S3A200502"]
+
+
 def test_obter_limites_aaaamm(cliente: INEClient) -> None:
     """This function checks that six-digit ``inicio``/``fim`` trim the month, not an AAMMDD day."""
     _ligar(cliente, FakeAPI())
@@ -559,6 +682,40 @@ def test_obter_limites_aaaamm(cliente: INEClient) -> None:
     # Com dims[1], o recorte do resultado também lê o mês.
     df = cliente.obter("0011889", dims={1: ["S3A200501", "S3A200503"]}, inicio="200502")
     assert df["periodo_cod"].unique().tolist() == ["S3A200503"]
+
+
+@pytest.mark.parametrize(
+    ("janela", "esperados"),
+    [
+        ({"inicio": "2005-11", "fim": "2006-01"}, ["200511", "200512", "200601"]),
+        ({"inicio": "2005-11", "fim": "2005-11"}, ["200511"]),
+        ({"inicio": "2006-02"}, ["200602"]),
+        ({"fim": "2005-10"}, ["200510"]),
+        ({"inicio": "2005", "fim": "2005"}, ["200510", "200511", "200512"]),
+        # Com dims[1], a janela recorta o resultado.
+        (
+            {"dims": {1: ["S18A200510", "S18A200512"]}, "inicio": "2005-11"},
+            ["200512"],
+        ),
+    ],
+)
+def test_obter_acumulado_recorta_pelo_ultimo_mes(
+    cliente: INEClient, janela: dict[str, Any], esperados: list[str]
+) -> None:
+    """This function checks that a window picks cumulative periods by their last month, not by the year."""
+    _ligar(cliente, FakeAPIAcumulado())
+    df = cliente.obter("0002743", **janela)
+    assert df["periodo_cod"].unique().tolist() == [f"S18A{m}" for m in esperados]
+    assert df["periodo"].dt.strftime("%Y%m").unique().tolist() == esperados
+
+
+def test_metadados_dao_os_codigos_dos_filtros(cliente: INEClient) -> None:
+    """This function checks that the metadata's codes are those of the filters and the rows (``cat_id``)."""
+    _ligar(cliente, FakeAPIAcumulado())
+    md = cliente.metadados("0002743")
+    assert _dim(md, 2).codigos == ["ES", "NA", "INTRA_UE"]
+    df = cliente.obter("0002743", dims={2: _dim(md, 2).codigos}, metadados=md)
+    assert set(df["geocod"]) == set(_dim(md, 2).por_codigo())
 
 
 def test_obter_confidencial(cliente: INEClient) -> None:
@@ -1168,6 +1325,35 @@ def test_obter_aceita_tuplo_e_conjunto(cliente: INEClient) -> None:
     assert sorted(df["periodo_cod"].unique()) == ["S3A200501", "S3A200503"]
     with pytest.raises(ValueError, match="está vazio"):
         cliente.obter("0011889", dims={3: frozenset()})
+
+
+@pytest.mark.parametrize(
+    "criar",
+    [
+        pd.Series,
+        pd.Index,
+        np.array,
+        dict.fromkeys,
+        lambda cods: dict.fromkeys(cods).keys(),
+        lambda cods: (c for c in cods),
+    ],
+    ids=["Series", "Index", "array", "dict", "dict_keys", "gerador"],
+)
+def test_obter_aceita_qualquer_colecao_de_codigos(
+    cliente: INEClient, criar: Callable[[list[str]], Any]
+) -> None:
+    """This function checks that any collection is a list of codes, and an empty one is refused in any dimension."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    dims = {1: criar(["S3A200501", "S3A200502"]), 3: criar(["20", "17"])}
+    assert len(cliente.obter("0011889", dims=dims)) == 4
+    assert [(c["Dim1"], c["Dim3"]) for c in fake.chamadas] == [
+        ("S3A200501,S3A200502", "20,17")
+    ]
+    for num in (1, 3):
+        with pytest.raises(ValueError, match=rf"dims\[{num}\] está vazio"):
+            cliente.obter("0011889", dims={num: criar([])})
+    assert len(fake.chamadas) == 1
 
 
 def test_obter_metadados_de_outro_idioma_sao_relidos(cliente: INEClient) -> None:

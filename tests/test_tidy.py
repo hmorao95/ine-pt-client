@@ -17,7 +17,11 @@ import pytest  # For fixtures, approx, raises and parametrisation
 
 from ine import INEClient  # For the client under test
 from tests import test_client  # For patching the fake metadata
-from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
+from tests.test_client import (
+    FakeAPI,  # For the simulated INE API
+    FakeAPIAcumulado,  # For the simulated cumulative indicator
+    _ligar,  # For connecting the client to them
+)
 
 if TYPE_CHECKING:
     from pathlib import Path  # For the temporary Parquet path
@@ -91,6 +95,42 @@ def test_tidy_unidade_com_potencia_de_dez(
     df = cliente.obter("0011889", tidy=True)
     assert df["unit"].unique().tolist() == ["Índice x 10^6"]
     assert df["value"].tolist() == antes["value"].tolist()
+
+
+def test_tidy_acumulado(cliente: INEClient) -> None:
+    """This function checks that cumulative periods have one date each and a unit that says so."""
+    _ligar(cliente, FakeAPIAcumulado())
+    df = cliente.obter("0002743", dims={2: ["ES"]}, tidy=True)
+    assert df["date"].dt.strftime("%Y-%m-%d").tolist() == [
+        "2005-10-01",
+        "2005-11-01",
+        "2005-12-01",
+        "2006-01-01",
+        "2006-02-01",
+    ]
+    assert df["value"].tolist() == [100, 200, 300, 400, 500]
+    assert df["unit"].unique().tolist() == ["Euro (€), acumulado desde janeiro"]
+
+
+def test_tidy_avisa_de_periodos_com_a_mesma_data(
+    cliente: INEClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that periods the tidy shape cannot tell apart give a warning that names them."""
+    fake = FakeAPIAcumulado()
+    _ligar(cliente, fake)
+    with caplog.at_level("WARNING", logger="ine"):
+        cliente.obter("0002743", tidy=True)
+        assert not caplog.text
+        # Uma frequência acumulada desconhecida: a categ_ord é a mesma no ano todo.
+        fake.PERIODOS = (
+            ("S99A20051", "Janeiro a Março de 2005"),
+            ("S99A20052", "Janeiro a Junho de 2005"),
+        )
+        cliente.obter("0002743")
+        assert not caplog.text
+        df = cliente.obter("0002743", tidy=True)
+    assert set(df["date"]) == {pd.Timestamp("2005-01-01")}
+    assert "S99A20051, S99A20052" in caplog.text
 
 
 def test_tidy_sem_periodos(cliente: INEClient) -> None:

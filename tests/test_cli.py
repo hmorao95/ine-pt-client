@@ -149,6 +149,28 @@ def test_obter_fim_ano_simples_cobre_o_ano(
     assert set(df["periodo_cod"]) == {"S3A200501", "S3A200502", "S3A200503"}
 
 
+def test_limites_chegam_como_foram_escritos(
+    pedidos: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This function checks that Fire does not turn the month ``2005.10`` into January."""
+    cli(["obter", "0011889", "--inicio", "2005.10", "--fim", "200511"])
+    assert (pedidos[-1]["inicio"], pedidos[-1]["fim"]) == ("2005.10", "200511")
+    capsys.readouterr()
+
+
+def test_data_ambigua_sai_com_erro(
+    fake: FakeAPI, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """This function checks that a day-first date gives an ``Erro:`` line, no request and no file."""
+    destino = tmp_path / "ipi.csv"
+    with pytest.raises(SystemExit) as saida:
+        cli(["obter", "0011889", "--fim", "01/03/2005", "--out", str(destino)])
+    assert saida.value.code == 1
+    assert "Erro: data ambígua: '01/03/2005'" in capsys.readouterr().err
+    assert fake.chamadas == []
+    assert not destino.exists()
+
+
 def test_normalizar_dims() -> None:
     """This function checks that codes read by Fire as numbers become text."""
     assert _normalizar_dims(None) is None
@@ -161,6 +183,28 @@ def test_normalizar_dims() -> None:
     assert _normalizar_dims({1: frozenset({"S3A200502", "S3A200501"})}) == {
         1: ["S3A200501", "S3A200502"]
     }
+
+
+@pytest.mark.parametrize("extensao", ["csv", "json", "parquet"])
+def test_obter_escrita_falhada_mantem_o_ficheiro(
+    fake: FakeAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extensao: str
+) -> None:
+    """This function checks that a write that fails halfway leaves the earlier file as it was, and nothing else."""
+    destino = tmp_path / f"ipi.{extensao}"
+    comando = ["obter", "0011889", "--out", str(destino)]
+    fire.Fire(_Cli(), command=comando)
+    antes = destino.read_bytes()
+
+    def falhar(_df: pd.DataFrame, caminho: Path, **_k: object) -> None:
+        Path(caminho).write_text("metade", encoding="utf-8")
+        msg = "disco cheio"
+        raise OSError(msg)
+
+    monkeypatch.setattr(pd.DataFrame, f"to_{extensao}", falhar)
+    with pytest.raises(OSError, match="disco cheio"):
+        fire.Fire(_Cli(), command=comando)
+    assert destino.read_bytes() == antes
+    assert [p.name for p in tmp_path.iterdir()] == [destino.name]
 
 
 @pytest.mark.parametrize("dims", ["{3: [17,", "3"])
@@ -244,11 +288,13 @@ def test_main_mantem_codigos(pedidos: list[dict[str, Any]]) -> None:
 
 
 def test_todos_os_subcomandos_com_codigos_os_mantem() -> None:
-    """This function checks that every subcommand with ``varcd`` or ``dims`` gets the parsing function."""
+    """This function checks that every subcommand with a code or a date gets the parsing function."""
     _manter_codigos_em_texto()
-    for nome in ("metadados", "periodos", "titulo", "inspecionar"):
+    for nome in ("metadados", "periodos", "titulo"):
         nomeados = decorators.GetParseFns(getattr(_Cli, nome))["named"]
         assert nomeados == {"varcd": _codigo_texto}
+    nomeados = decorators.GetParseFns(_Cli.inspecionar)["named"]
+    assert nomeados == dict.fromkeys(("varcd", "inicio", "fim"), _codigo_texto)
     nomeados = decorators.GetParseFns(_Cli.obter)["named"]
     assert nomeados == _PARAMETROS_CODIGO
 

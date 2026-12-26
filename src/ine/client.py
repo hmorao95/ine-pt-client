@@ -43,6 +43,10 @@ import dataclasses  # For copying the retry policy with new values
 import json  # For decoding the API's JSON answers
 import re  # For the patterns that pick the varcd out of catalogue links
 import time  # For timing each request
+from collections.abc import (
+    Iterable,  # For taking the codes of a dimension from any collection
+    Mapping,  # For the dimension filters
+)
 from pathlib import Path  # For the Parquet and CSV paths
 from types import MappingProxyType  # For the read-only per-host rate limit table
 from typing import (
@@ -62,24 +66,24 @@ from wrapkit.log import package_logger  # For the package's logger
 from ine.incremental import (
     _atualizar_csv,  # For the CSV update on wrapkit's update_frame
     _colunas_chave,  # For the columns that identify a row
+    _corrigir_datas_acumuladas,  # For dating old cumulative rows in a CSV
+    _datas_acumuladas_erradas,  # For spotting cumulative rows dated 1 January
     _ler_existente,  # For reading the earlier extraction
+    _recusar_tidy_acumulado_antigo,  # For refusing a tidy file that lost months
     _selecionar_novas,  # For picking the new and revised rows
 )
 from ine.models import Categoria, Dimensao, Metadados  # For the metadata data classes
 from ine.parsing import to_number  # For converting values to numbers
 from ine.periods import (
-    _fim_do_periodo,  # For the last day of the end limit
-    _inicio_do_periodo,  # For the first day of the start limit
+    _e_acumulado,  # For recognising cumulative periods
+    _ler_limites,  # For the first and last day of the window
     parse_periodo,  # For turning period keys into dates
 )
 from ine.tidy import _formato_tidy, _para_polars  # For the tidy and polars outputs
 
 if TYPE_CHECKING:
     from collections.abc import (
-        Collection,  # For the dimension code collections
-        Iterable,  # For the codes joined into one parameter
         Iterator,  # For the generators of blocks and rows
-        Mapping,  # For the dimension filters
         Sequence,  # For the period lists cut into blocks
     )
     from datetime import date  # For date limits in annotations
@@ -397,7 +401,10 @@ class INEClient(BaseClient):
                 num = int(rec["dim_num"])
                 cat = Categoria(
                     dim_num=num,
-                    codigo=str(rec.get("categ_cod") or rec.get("cat_id") or ""),
+                    # O código dos filtros e dos dados é o cat_id; o categ_cod
+                    # difere em poucas categorias (INTRA_UE27_2007) e o INE
+                    # recusa-o num filtro.
+                    codigo=str(rec.get("cat_id") or rec.get("categ_cod") or ""),
                     descricao=str(rec.get("categ_dsg") or ""),
                     ordem=(
                         str(rec["categ_ord"])
@@ -577,7 +584,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = ...,
+        dims: Mapping[int, str | Iterable[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -592,7 +599,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = ...,
+        dims: Mapping[int, str | Iterable[str]] | None = ...,
         inicio: str | date | None = ...,
         fim: str | date | None = ...,
         metadados: Metadados | None = ...,
@@ -608,7 +615,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = None,
+        dims: Mapping[int, str | Iterable[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -637,10 +644,16 @@ class INEClient(BaseClient):
         Os rótulos e os sinais de convenção ficam de fora; as linhas vêm
         ordenadas pelas dimensões e depois pela data.
 
+        Um período mensal acumulado («Janeiro a Março de 2025») conta pelo seu
+        último mês (2025-03-01) em ``periodo``, em ``date`` e nos limites
+        ``inicio`` e ``fim``; no formato tidy, a unidade termina em
+        ``acumulado desde janeiro`` (``year to date`` com ``lang="EN"``).
+
         Args:
             varcd: Código do indicador.
             dims: Filtros por dimensão: número da dimensão -> código ou lista de
-                códigos (também tuplo ou conjunto; um conjunto vai ordenado).
+                códigos (também tuplo, conjunto, Series ou Index do pandas,
+                array do numpy ou outro iterável; um conjunto vai ordenado).
                 A dimensão 1 (tempo), se dada, fixa os períodos a obter;
                 as restantes filtram o pedido no servidor. Se None, obtém tudo.
             inicio: Data mínima (inclusive) para recortar os períodos; um ano,
@@ -668,10 +681,11 @@ class INEClient(BaseClient):
                 tidy acima. Vazio se o pedido for válido mas não houver dados.
 
         Raises:
-            ValueError: Se uma dimensão de ``dims`` tiver uma lista vazia, ou
-                se o INE responder com um erro (ex. um código de indicador,
-                de período ou de categoria inválido); a mensagem traz o texto
-                do INE.
+            ValueError: Se uma dimensão de ``dims`` não tiver códigos, se
+                ``inicio`` ou ``fim`` for uma data ambígua (``01/09/2025``),
+                se ``inicio`` for posterior a ``fim``, ou se o INE responder
+                com um erro (ex. um código de indicador, de período ou de
+                categoria inválido); a mensagem traz o texto do INE.
         """
         df = self._obter_pandas(
             varcd,
@@ -691,7 +705,7 @@ class INEClient(BaseClient):
         self,
         varcd: str,
         *,
-        dims: Mapping[int, str | Collection[str]] | None = None,
+        dims: Mapping[int, str | Iterable[str]] | None = None,
         inicio: str | date | None = None,
         fim: str | date | None = None,
         metadados: Metadados | None = None,
@@ -707,9 +721,10 @@ class INEClient(BaseClient):
         """
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
-        _validar_dims(dims)
+        dims = _validar_dims(dims)
+        # Lidos antes de qualquer pedido, para que uma data errada falhe já.
+        primeiro, ultimo = _ler_limites(inicio, fim)
         md = self._metadados_no_idioma(varcd, metadados, lang)
-        dims = dict(dims or {})
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.
         filtros_fixos = {
@@ -724,13 +739,13 @@ class INEClient(BaseClient):
             periodos = [str(c) for c in _como_lista(dims[1])]
         else:
             periodos = [c.codigo for c in cats]
-            if inicio is not None:
-                ini = _inicio_do_periodo(inicio)
-                periodos = [c.codigo for c in cats if c.data >= ini]
-            if fim is not None:
-                f = _fim_do_periodo(fim)
+            if primeiro is not None:
+                periodos = [c.codigo for c in cats if c.data >= primeiro]
+            if ultimo is not None:
                 periodos = [
-                    p for p in periodos if parse_periodo(p, ord_por_cod.get(p)) <= f
+                    p
+                    for p in periodos
+                    if parse_periodo(p, ord_por_cod.get(p)) <= ultimo
                 ]
 
         if not periodos:
@@ -762,10 +777,10 @@ class INEClient(BaseClient):
         if frames:
             df = pd.concat(frames, ignore_index=True)
             # Recorta a janela também no resultado (o modo dims[1] não a aplicou).
-            if inicio is not None:
-                df = df[df["periodo"] >= _inicio_do_periodo(inicio)]
-            if fim is not None:
-                df = df[df["periodo"] <= _fim_do_periodo(fim)]
+            if primeiro is not None:
+                df = df[df["periodo"] >= primeiro]
+            if ultimo is not None:
+                df = df[df["periodo"] <= ultimo]
             df = df.reset_index(drop=True)
         logger.info(
             "varcd=%s: obtidas %d linhas (%d período(s)) em %d pedido(s)",
@@ -923,7 +938,9 @@ class INEClient(BaseClient):
         linhas que faltam: períodos novos e combinações de dimensões nunca
         obtidas. Com ``include_revisions`` (por omissão) devolve também as
         linhas cujo valor (ou sinal de convenção) o INE entretanto reviu. É a
-        peça sem ficheiro por detrás de :meth:`update_csv`.
+        peça sem ficheiro por detrás de :meth:`update_csv`, e recusa como ela
+        uma extração tidy de um indicador acumulado feita pela versão 0.8.0 ou
+        anterior.
 
         Args:
             existing: A extração anterior (DataFrame) ou o caminho de um CSV.
@@ -946,6 +963,14 @@ class INEClient(BaseClient):
             return fresco
         chave = _colunas_chave(fresco)
         anterior = _ler_existente(existing, fresco, chave)
+        _recusar_tidy_acumulado_antigo(anterior, fresco, existing)
+        if _datas_acumuladas_erradas(anterior).any():
+            logger.warning(
+                "varcd=%s: a extração anterior tem períodos acumulados com a data "
+                "1 de janeiro (versão 0.8.0 ou anterior) e as linhas novas têm a "
+                "do último mês; obtenha-a de novo antes de as juntar",
+                varcd,
+            )
         novas = _selecionar_novas(
             fresco, anterior, chave, include_revisions=include_revisions
         )
@@ -973,6 +998,11 @@ class INEClient(BaseClient):
         os mesmos dados dão os mesmos bytes em todas as corridas. Um ficheiro
         com outras colunas (outro formato; os sinais de convenção à parte)
         levanta ``wrapkit.incremental.SchemaChangeError``.
+
+        Até à versão 0.8.0, os períodos mensais acumulados de um ano tinham
+        todos a data 1 de janeiro. Num ficheiro desses, a coluna ``periodo`` é
+        corrigida; no formato tidy, em que se perderam meses, o ficheiro é
+        recusado com ``ValueError`` e tem de ser apagado e obtido de novo.
 
         Args:
             path: CSV a criar ou atualizar.
@@ -1009,6 +1039,13 @@ class INEClient(BaseClient):
                 destino,
                 resultado.rows,
             )
+        corrigidas = _corrigir_datas_acumuladas(destino, fresco)
+        if corrigidas:
+            logger.info(
+                "Data (periodo) corrigida em %d linhas acumuladas de %s",
+                corrigidas,
+                destino,
+            )
         return resultado.changes
 
     # -- Conversão -------------------------------------------------------- #
@@ -1038,12 +1075,14 @@ class INEClient(BaseClient):
         for rotulo, registos in dados.items():
             bloco = pd.DataFrame(registos)
             cat = cat_por_desc.get(rotulo)
+            # Só o código distingue os períodos acumulados de um ano.
+            chave = cat.codigo if cat and _e_acumulado(cat.codigo) else rotulo
             bloco.insert(0, "periodo_cod", cat.codigo if cat else "")
             # Um NaT escalar é aceite em runtime; os stubs do pandas omitem NaTType.
             bloco.insert(
                 1,
                 "periodo",
-                parse_periodo(rotulo, cat.ordem if cat else None),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+                parse_periodo(chave, cat.ordem if cat else None),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             )
             bloco.insert(2, "periodo_label", rotulo)
             frames.append(bloco)
@@ -1186,17 +1225,17 @@ def _como_lista(x: object) -> list[Any]:
     """
     This function normalises to a list: INE returns either a bare dict or a list.
 
-    Serve também para os códigos de ``dims``: um tuplo ou um conjunto de
-    códigos é uma lista de códigos (o conjunto, ordenado, para que o pedido
-    seja sempre o mesmo), não um código só, que seguia como o seu ``repr``
-    (``"('S3A202401', 'S3A202402')"``). Um dict (nó do INE) ou um texto
-    continuam a ser um valor solto.
+    Serve também para os códigos de ``dims``: qualquer iterável de códigos
+    (tuplo, conjunto, Series, array, gerador, ...) é uma lista de códigos (o
+    conjunto, ordenado, para que o pedido seja sempre o mesmo), não um código
+    só, que seguia como o seu ``repr`` (``"('S3A202401', 'S3A202402')"``). Um
+    dict (nó do INE) ou um texto continuam a ser um valor solto.
 
     Args:
-        x: Valor solto, lista, tuplo, conjunto ou None.
+        x: Valor solto, lista ou outro iterável, ou None.
 
     Returns:
-        list[Any]: ``x`` se já for lista; os elementos de um tuplo, ou os de
+        list[Any]: ``x`` se já for lista; os elementos de outro iterável, os de
             um conjunto por ordem; ``[x]``; ou vazia se ``x`` for None.
     """
     if x is None:
@@ -1205,7 +1244,7 @@ def _como_lista(x: object) -> list[Any]:
         return x
     if isinstance(x, (set, frozenset)):
         return sorted(x, key=str)
-    if isinstance(x, tuple):
+    if isinstance(x, Iterable) and not isinstance(x, (str, Mapping)):
         return list(x)
     return [x]
 
@@ -1281,26 +1320,41 @@ def _por_pedir(
     return faltam
 
 
-def _validar_dims(dims: Mapping[int, str | Collection[str]] | None) -> None:
+def _validar_dims(
+    dims: Mapping[int, str | Iterable[str]] | None,
+) -> dict[int, str | list[Any]]:
     """
-    This function rejects a ``dims`` dimension without any code.
+    This function returns the codes of ``dims`` as text or lists, and rejects a dimension without any.
 
-    Uma lista vazia seguia como ``Dim3=`` e o servidor devolvia todas as
-    categorias (na dimensão 1, não se pedia nenhum período).
+    Uma seleção vazia, de qualquer tipo, seguia como ``Dim3=`` e o servidor
+    devolvia todas as categorias (na dimensão 1, não se pedia nenhum período).
+    Um gerador só se lê uma vez: daqui para a frente é uma lista.
 
     Args:
         dims: Filtros por dimensão, como em :meth:`INEClient.obter`.
 
+    Returns:
+        dict[int, str | list[Any]]: O código ou a lista de códigos de cada
+            dimensão (de um dicionário, as chaves).
+
     Raises:
         ValueError: Se uma dimensão tiver uma lista (ou texto) vazia.
     """
+    listas: dict[int, str | list[Any]] = {}
     for num, cods in (dims or {}).items():
-        if isinstance(cods, (str, list, tuple, set, frozenset)) and not cods:
+        codigos = (
+            cods
+            if isinstance(cods, str)
+            else _como_lista(cods.keys() if isinstance(cods, Mapping) else cods)
+        )
+        if not codigos:
             msg = (
                 f"dims[{num}] está vazio; indique pelo menos um código "
                 "ou omita a dimensão"
             )
             raise ValueError(msg)
+        listas[num] = codigos
+    return listas
 
 
 def _juntar(cods: str | Iterable[object]) -> str:

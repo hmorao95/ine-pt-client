@@ -7,6 +7,90 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Monthly cumulative indicators (INE's *Mensal acumulado*: each value runs from
+  January to a month) have one date per period. INE's metadata dates all twelve
+  periods of a year 1 January, and the client used that date. Now a period is
+  dated by its last month: `S18A202503`, January to March 2025, is 2025-03-01 in
+  `periodo`, in `date` (tidy shape), in `Categoria.data` and in `parse_periodo`.
+  In INE's catalogue these are ten indicators of imports and exports of goods:
+  `0002740`, `0002741`, `0002743`, `0002744`, `0004170`, `0004173`, `0005717`,
+  `0005718`, `0008150` and `0008151`. Two faults end with this:
+  - `update_csv(tidy=True)` (`ine update-csv --tidy`) kept only one row a year,
+    the last period, without a warning (since 0.2.0), and
+    `new_observations(tidy=True)` returned unchanged rows as revised;
+  - `inicio` and `fim` cut these indicators by calendar year (since 0.1.0):
+    `inicio="2025-03"` dropped all of 2025 and `fim="2025-06"` kept the periods
+    up to December.
+
+  In the tidy shape, `unit` now says that the values are cumulative
+  (`Euro (€), acumulado desde janeiro`, or `Euro (€), year to date` with
+  `lang="EN"`), as do `Metadados.unidade_valores` and the unit that
+  `ine metadados` prints, so that the values do not pass for monthly ones.
+
+  **Stored files of these ten indicators:**
+  - tidy CSVs written by `update_csv` lack months: delete them and fetch the
+    series again, without `inicio` or `fim`. `update_csv` and
+    `new_observations` refuse such a file with a `ValueError` that says so;
+  - tidy extracts (CSV, JSON or Parquet from `obter` or `to_parquet`) have every
+    row but not its month: fetch them again;
+  - CSVs in the default shape have the right rows and period codes. The next
+    `update_csv` that brings data corrects their `periodo` column, which does
+    not count as a revision. A file first fetched with `inicio` or `fim` may
+    lack periods: run `update_csv` once without them;
+  - other extracts in the default shape (JSON, Parquet, or a CSV that is not
+    updated) have 1 January in `periodo`: fetch them again, or use `periodo_cod`.
+
+  Other indicators are unchanged. If INE gives several periods of one of them the
+  same date, `tidy=True` now logs a warning, since `update_csv` would keep only one.
+- `metadados()` and `ine metadados` give the category codes that INE accepts in
+  a filter and writes in the data (`cat_id`, no longer `categ_cod`). In the
+  indicators by country of destination (two were checked) the two differ for the
+  aggregates of the 27 member states of 2007 to 2013: `INTRA_UE27` and
+  `EXTRA_UE27` were shown as `INTRA_UE27_2007` and `EXTRA_UE27_2007`, and INE
+  refused a request with those codes or with the full list from the metadata. The
+  union of 27 states since 2020 has codes of its own, `INTRA_UE27_2020` and
+  `EXTRA_UE27_2020`, before and after this change.
+- `new_observations` with a CSV path read the code `NA` (Namibia) as a missing
+  value and returned its rows as new on every run (since 0.2.0). `update_csv` was
+  right. If you appended those rows to a file, it holds them more than once:
+  remove the repeated rows.
+- An empty selection in `dims` raises `ValueError` whatever its type. An empty
+  pandas Series or Index, NumPy array, `dict` view or generator used to download
+  every category of a dimension, as an empty list did before 0.4.0. These types
+  now also work for dimension 1 (time), where they were sent as their printed
+  text and INE refused the request.
+- `inicio` given as a NumPy integer, such as `df["periodo"].dt.year.max()`, means
+  that year. It was read as 1970, so the whole series came back; 0.6.0 had
+  corrected this for `int` only.
+- A date in `inicio` or `fim` that can be read two ways raises `ValueError`,
+  before any request. `01/09/2025` was read as 9 January without a warning, while
+  `30/09/2025` was, and still is, 30 September. A year in two digits
+  (`30/09/25`) and a number that is not whole (`2025.0`, read as 1970) are
+  refused too. Some other spellings were read wrongly and are now right:
+  - `3T2025` and `2025T3` are the third quarter; they were read as March.
+    `fim="3Q2025"` runs to the end of September; it stopped at 1 July;
+  - `fim=20250930`, as a number, is that day; it was read as 1970;
+  - on the command line, `--inicio 2025.10` is October; it was read as January.
+
+  **Extracts made with such dates** may cover other months than meant: fetch them
+  again with the date written year first.
+- `inicio` after `fim` raises `ValueError`, before any request. It gave an empty
+  result, with which `ine obter --out`, `ine to-parquet` and `to_parquet` replaced
+  an earlier good file of the same name. `inicio="2025-03"` with `fim="2025"` is
+  still March to December. A window with no published period still gives an empty
+  result.
+- `ine obter --out` writes the file under a temporary name and renames it when it
+  is complete. A write that failed halfway (a full disk, a stopped program) used
+  to leave a cut file in place of an earlier good one. On Windows, the lines of
+  its CSV now end in `\n`, as in the files of `update_csv`.
+
+### Changed
+
+- The README says that a code with digits and letters needs quotes in `--dims`
+  (`'{2: ["16E0603"]}'`).
+
 ## [0.8.0] - 2026-12-24
 
 ### Fixed

@@ -17,7 +17,11 @@ from wrapkit.incremental import SchemaChangeError  # For the refused change of c
 from ine import META_URL, INEClient  # For matching metadata requests and the client
 from ine.incremental import _ler_existente  # For reading an earlier CSV extraction
 from tests import test_client  # For the sample values and metadata of the fake API
-from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
+from tests.test_client import (
+    FakeAPI,  # For the simulated INE API
+    FakeAPIAcumulado,  # For the simulated cumulative indicator
+    _ligar,  # For connecting the client to them
+)
 
 if TYPE_CHECKING:
     from pathlib import Path  # For the temporary CSV paths
@@ -346,3 +350,115 @@ def test_update_csv_mesmos_bytes(cliente: INEClient, tmp_path: Path) -> None:
     cliente.update_csv(de_uma_vez, "0011889")
     assert b"\r\n" not in aos_poucos.read_bytes()
     assert aos_poucos.read_bytes() == de_uma_vez.read_bytes()
+
+
+@pytest.fixture
+def acumulado() -> INEClient:
+    """This function returns a client connected to the simulated cumulative indicator."""
+    c = INEClient(pausa=0, pausa_lento=0)
+    _ligar(c, FakeAPIAcumulado())
+    return c
+
+
+@pytest.mark.parametrize("lang", ["PT", "EN"])
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_acumulado_guarda_todos_os_meses(
+    acumulado: INEClient, tmp_path: Path, tidy: bool, lang: str
+) -> None:
+    """This function checks that the cumulative periods of a year are stored one by one, month after month."""
+    csv = tmp_path / "exp.csv"
+    acumulado.lang = lang
+    # O ficheiro cresce um mês de cada vez, como num uso mensal.
+    for i, mes in enumerate(["2005-10", "2005-11", "2005-12", "2006-01", "2006-02"], 1):
+        novas = acumulado.update_csv(csv, "0002743", fim=mes, tidy=tidy)
+        assert len(novas) == 3
+        assert len(pd.read_csv(csv)) == 3 * i
+    data = "date" if tidy else "periodo"
+    assert pd.read_csv(csv)[data].nunique() == 5
+    antes = csv.read_bytes()
+    assert acumulado.update_csv(csv, "0002743", tidy=tidy).empty
+    assert acumulado.new_observations(csv, "0002743", tidy=tidy).empty
+    assert csv.read_bytes() == antes
+
+
+def test_update_csv_recusa_tidy_acumulado_antigo(
+    acumulado: INEClient, tmp_path: Path
+) -> None:
+    """
+    This function checks that a tidy file with one cumulative row a year is refused, not completed.
+
+    Até à versão 0.8.0, os períodos acumulados de um ano tinham todos a data 1
+    de janeiro e o ficheiro só guardava o último.
+    """
+    csv = tmp_path / "exp.csv"
+    csv.write_text(
+        "date,indicator,geo,value,unit\n"
+        "2005-01-01,0002743,ES,300.0,Euro (€)\n"
+        "2006-01-01,0002743,ES,500.0,Euro (€)\n",
+        encoding="utf-8",
+    )
+    antes = csv.read_bytes()
+    antigo = pd.read_csv(csv, dtype={"indicator": str})
+    with pytest.raises(ValueError, match=r"exp\.csv.*0002743.*obtenha"):
+        acumulado.update_csv(csv, "0002743", inicio="2006-02", tidy=True)
+    with pytest.raises(ValueError, match=r"exp\.csv.*0002743.*obtenha"):
+        acumulado.new_observations(csv, "0002743", tidy=True)
+    with pytest.raises(ValueError, match=r"0002743.*obtenha"):
+        acumulado.new_observations(antigo, "0002743", tidy=True)
+    assert csv.read_bytes() == antes
+
+
+def test_update_csv_tidy_com_outro_indicador_e_acumulado(
+    cliente: INEClient, acumulado: INEClient, tmp_path: Path
+) -> None:
+    """This function checks that rows of another indicator do not make a cumulative update fail."""
+    csv = tmp_path / "dois.csv"
+    mensal = cliente.obter("0011889", dims={3: ["17"]}, tidy=True)
+    mensal.drop(columns="dim_3").to_csv(csv, index=False)
+    assert len(acumulado.update_csv(csv, "0002743", tidy=True)) == 15
+    assert acumulado.update_csv(csv, "0002743", tidy=True).empty
+    assert len(pd.read_csv(csv)) == 18
+
+
+def test_update_csv_corrige_a_data_dos_acumulados_antigos(
+    acumulado: INEClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    This function checks that an old default-shape file ends with one date per period.
+
+    Até à versão 0.8.0, ``periodo`` era 1 de janeiro em todos os períodos
+    acumulados do ano; ``periodo_cod`` sempre esteve certo.
+    """
+    csv = tmp_path / "exp.csv"
+    antigo = acumulado.obter("0002743", fim="2006-01")
+    antigo["periodo"] = pd.to_datetime(antigo["periodo"].dt.strftime("%Y-01-01"))
+    antigo.to_csv(csv, index=False)
+    with caplog.at_level("WARNING", logger="ine"):
+        assert len(acumulado.new_observations(csv, "0002743")) == 3
+        assert len(acumulado.new_observations(antigo, "0002743")) == 3
+    assert caplog.text.count("1 de janeiro") == 2
+    # Mesmo com uma janela, todas as linhas guardadas ficam com a sua data.
+    novas = acumulado.update_csv(csv, "0002743", inicio="2006-02")
+    assert novas["periodo_cod"].unique().tolist() == ["S18A200602"]
+    novo = tmp_path / "novo.csv"
+    acumulado.update_csv(novo, "0002743")
+    assert csv.read_bytes() == novo.read_bytes()
+    # Sem linhas novas, a data é corrigida na mesma e nada conta como revisto.
+    antigo = acumulado.obter("0002743")
+    antigo["periodo"] = pd.to_datetime(antigo["periodo"].dt.strftime("%Y-01-01"))
+    antigo.to_csv(csv, index=False)
+    assert acumulado.update_csv(csv, "0002743").empty
+    assert pd.read_csv(csv)["periodo"].nunique() == 5
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_codigo_na_nao_e_valor_em_falta(
+    acumulado: INEClient, tmp_path: Path, tidy: bool
+) -> None:
+    """This function checks that the country code ``NA`` read from a CSV stays a code."""
+    csv = tmp_path / "exp.csv"
+    acumulado.update_csv(csv, "0002743", dims={2: ["ES", "NA"]}, tidy=tidy)
+    novas = acumulado.new_observations(
+        csv, "0002743", dims={2: ["ES", "NA"]}, tidy=tidy
+    )
+    assert novas.empty

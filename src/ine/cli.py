@@ -39,6 +39,7 @@ from wrapkit.cli import (
     run,  # For running the Fire CLI with one-line errors
     set_parse_fns,  # For keeping codes as text in the subcommands
 )
+from wrapkit.io import write_frame  # For writing CSV and Parquet files whole
 from wrapkit.log import (
     LOG_LEVELS,  # For the accepted log level names
     PlainFormatter,  # For the colourless log file formatter
@@ -457,6 +458,9 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
     """
     This function writes a DataFrame to CSV, JSON or Parquet, according to the extension.
 
+    O ficheiro só toma o nome final depois de completo: se a escrita falhar a
+    meio, um ficheiro anterior com o mesmo nome fica como estava.
+
     Args:
         df (pd.DataFrame): Os dados a escrever.
         destino (Path): Ficheiro de saída (``.csv``, ``.json`` ou ``.parquet``).
@@ -468,12 +472,18 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
         ValueError: Se a extensão não for ``.csv``, ``.json`` nem ``.parquet``.
     """
     sufixo = destino.suffix.lower()
-    if sufixo == ".csv":
-        df.to_csv(destino, index=False)
+    if sufixo in {".csv", ".parquet"}:
+        write_frame(df, destino)
     elif sufixo == ".json":
-        df.to_json(destino, orient="records", date_format="iso", force_ascii=False)
-    elif sufixo == ".parquet":
-        df.to_parquet(destino, index=False)
+        # O write_frame escaparia os acentos do JSON (``\u00e7``).
+        provisorio = destino.with_name(f".{destino.name}.tmp")
+        try:
+            df.to_json(
+                provisorio, orient="records", date_format="iso", force_ascii=False
+            )
+            provisorio.replace(destino)
+        finally:
+            provisorio.unlink(missing_ok=True)
     else:
         msg = (
             f"extensão não suportada: {destino.suffix!r} (use .csv, .json ou .parquet)"
@@ -486,9 +496,9 @@ def _escrever(df: pd.DataFrame, destino: Path) -> str:
 
 def _codigo_texto(valor: str) -> str:
     """
-    This function returns a code as it was written, without a pair of quotes around it.
+    This function returns a code or a date as it was written, without a pair of quotes around it.
 
-    É a função de interpretação do Fire para ``varcd``. O interpretador do Fire
+    É a função de interpretação do Fire para ``varcd``, ``inicio`` e ``fim``. O interpretador do Fire
     converteria o texto num literal Python; esta mantém-no como texto. A forma
     habitual de contornar o Fire, pôr o valor entre aspas (``'"0011889"'``),
     continua a funcionar: retira-se um par de aspas iguais à volta do valor.
@@ -513,10 +523,16 @@ def _codigo_texto(valor: str) -> str:
 _literal_com_codigos = literal_keeping_codes
 
 
-#: Parâmetros da CLI que levam códigos e a função do Fire que os interpreta.
-#: O Fire lê cada argumento como literal Python quando pode; estas funções
-#: garantem que os zeros à esquerda chegam ao cliente.
-_PARAMETROS_CODIGO = {"varcd": _codigo_texto, "dims": _literal_com_codigos}
+#: Parâmetros da CLI que levam códigos ou datas e a função do Fire que os
+#: interpreta. O Fire lê cada argumento como literal Python quando pode; estas
+#: funções garantem que os zeros à esquerda chegam ao cliente, e que o mês
+#: ``2025.10`` não passa ao número ``2025.1``, que era janeiro.
+_PARAMETROS_CODIGO = {
+    "varcd": _codigo_texto,
+    "dims": _literal_com_codigos,
+    "inicio": _codigo_texto,
+    "fim": _codigo_texto,
+}
 
 
 def _manter_codigos_em_texto() -> None:

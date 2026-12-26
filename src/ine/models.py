@@ -5,7 +5,12 @@ from __future__ import annotations  # For postponed evaluation of annotations
 from dataclasses import dataclass  # For the metadata data classes
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-from ine.periods import parse_periodo  # For a category's period date
+from ine.periods import (
+    _ACUMULADO_EN,  # For saying in an English unit that the values accumulate
+    _ACUMULADO_PT,  # For saying it in a Portuguese unit
+    _e_acumulado,  # For recognising cumulative periods
+    parse_periodo,  # For a category's period date
+)
 
 if TYPE_CHECKING:
     import pandas as pd  # For the Timestamp return type
@@ -85,20 +90,31 @@ class Metadados:
 
         O INE publica os valores divididos por uma potência de dez
         (``potencia10``): com ``unidade`` ``"Euro (€)"`` e ``potencia10``
-        ``"6"``, os valores vêm em milhões de euros.
+        ``"6"``, os valores vêm em milhões de euros. Num indicador mensal
+        acumulado, cada valor soma os meses desde janeiro: a unidade termina
+        em ``acumulado desde janeiro`` (``year to date`` com ``lang="EN"``),
+        para que não passe por um valor mensal.
 
         Returns:
             str | None: ``unidade`` seguida da potência (``"Euro (€) x 10^6"``;
                 só ``"10^6"`` sem unidade), ou ``unidade`` tal e qual se a
-                potência faltar, for 0 ou não for um número inteiro.
+                potência faltar, for 0 ou não for um número inteiro; com
+                ``", acumulado desde janeiro"`` no fim se os valores forem
+                acumulados.
         """
         try:
             potencia = int(str(self.potencia10).strip())
         except ValueError:
-            return self.unidade
-        if potencia == 0:
-            return self.unidade
-        return f"{self.unidade} x 10^{potencia}" if self.unidade else f"10^{potencia}"
+            potencia = 0
+        unidade = self.unidade
+        if potencia:
+            unidade = f"{unidade} x 10^{potencia}" if unidade else f"10^{potencia}"
+        tempo = self.dim_tempo
+        if tempo and any(_e_acumulado(cod) for cod in tempo.codigos):
+            ingles = (self.lang or "").strip().upper() == "EN"
+            nota = _ACUMULADO_EN if ingles else _ACUMULADO_PT
+            unidade = f"{unidade}, {nota}" if unidade else nota
+        return unidade
 
     def dimensao(self, num: int) -> Dimensao | None:
         """
