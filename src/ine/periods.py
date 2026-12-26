@@ -292,7 +292,7 @@ def _ler_limites(
     This function converts both limits of a window into its first and last day.
 
     Args:
-        inicio: O limite inicial (:func:`_inicio_do_periodo`), ou None.
+        inicio: O limite de início (:func:`_inicio_do_periodo`), ou None.
         fim: O limite final (:func:`_fim_do_periodo`), ou None.
 
     Returns:
