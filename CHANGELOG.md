@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   **Extracts made with such dates** may cover other months than meant: fetch them
   again with the date written year first.
+- `inicio` after `fim` raises `ValueError`, before any request. It gave an empty
+  result, with which `ine obter --out`, `ine to-parquet` and `to_parquet` replaced
+  an earlier good file of the same name. `inicio="2025-03"` with `fim="2025"` is
+  still March to December. A window with no published period still gives an empty
+  result.
 - `ine obter --out` writes the file under a temporary name and renames it when it
   is complete. A write that failed halfway (a full disk, a stopped program) used
   to leave a cut file in place of an earlier good one. On Windows, the lines of

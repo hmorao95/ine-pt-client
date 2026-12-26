@@ -42,6 +42,7 @@ from ine.client import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable  # For the collection builders' type
+    from pathlib import Path  # For the temporary Parquet path
 
     from ine import (
         Dimensao,  # For the dimension type in annotations
@@ -649,6 +650,26 @@ def test_obter_inicio_e_o_primeiro_dia_do_periodo(cliente: INEClient) -> None:
     df = cliente.obter("0011889", inicio="2005-02")
     assert set(df["periodo_cod"].unique()) == {"S3A200502", "S3A200503"}
     assert len(cliente.obter("0011889", inicio="2005")["periodo_cod"].unique()) == 3
+
+
+def test_inicio_depois_de_fim_nao_apaga_o_ficheiro(
+    cliente: INEClient, tmp_path: Path
+) -> None:
+    """This function checks that exchanged dates are refused before any request and leave an earlier file as it was."""
+    fake = FakeAPI()
+    _ligar(cliente, fake)
+    destino = cliente.to_parquet(
+        tmp_path / "ipi.parquet", "0011889", inicio="2005-02", fim="2005"
+    )
+    antes, pedidos = destino.read_bytes(), len(fake.chamadas)
+    assert set(pd.read_parquet(destino)["periodo_cod"]) == {"S3A200502", "S3A200503"}
+    with pytest.raises(ValueError, match=r"inicio \(2005-03\) é posterior a fim"):
+        cliente.to_parquet(destino, "0011889", inicio="2005-03", fim="2005-02")
+    assert destino.read_bytes() == antes
+    assert len(fake.chamadas) == pedidos
+    # O mesmo mês nos dois limites é uma janela de um mês.
+    df = cliente.obter("0011889", inicio="2005-02", fim="2005-02")
+    assert df["periodo_cod"].unique().tolist() == ["S3A200502"]
 
 
 def test_obter_limites_aaaamm(cliente: INEClient) -> None:

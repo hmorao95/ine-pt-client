@@ -76,8 +76,7 @@ from ine.models import Categoria, Dimensao, Metadados  # For the metadata data c
 from ine.parsing import to_number  # For converting values to numbers
 from ine.periods import (
     _e_acumulado,  # For recognising cumulative periods
-    _fim_do_periodo,  # For the last day of the end limit
-    _inicio_do_periodo,  # For the first day of the start limit
+    _ler_limites,  # For the first and last day of the window
     parse_periodo,  # For turning period keys into dates
 )
 from ine.tidy import _formato_tidy, _para_polars  # For the tidy and polars outputs
@@ -682,10 +681,11 @@ class INEClient(BaseClient):
                 tidy acima. Vazio se o pedido for válido mas não houver dados.
 
         Raises:
-            ValueError: Se uma dimensão de ``dims`` não tiver códigos, ou
-                se o INE responder com um erro (ex. um código de indicador,
-                de período ou de categoria inválido); a mensagem traz o texto
-                do INE.
+            ValueError: Se uma dimensão de ``dims`` não tiver códigos, se
+                ``inicio`` ou ``fim`` for uma data ambígua (``01/09/2025``),
+                se ``inicio`` for posterior a ``fim``, ou se o INE responder
+                com um erro (ex. um código de indicador, de período ou de
+                categoria inválido); a mensagem traz o texto do INE.
         """
         df = self._obter_pandas(
             varcd,
@@ -722,9 +722,8 @@ class INEClient(BaseClient):
         lang = lang or self.lang
         tam_bloco = tam_bloco or self.tam_bloco
         dims = _validar_dims(dims)
-        # Lidos antes de qualquer pedido, para que uma data ambígua falhe já.
-        primeiro = None if inicio is None else _inicio_do_periodo(inicio)
-        ultimo = None if fim is None else _fim_do_periodo(fim)
+        # Lidos antes de qualquer pedido, para que uma data errada falhe já.
+        primeiro, ultimo = _ler_limites(inicio, fim)
         md = self._metadados_no_idioma(varcd, metadados, lang)
 
         # Filtros das dimensões não temporais aplicam-se a todos os pedidos.

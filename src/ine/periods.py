@@ -283,3 +283,29 @@ def _fim_do_periodo(valor: str | date | int) -> pd.Timestamp:
         # Period("2005").end_time é 2005-12-31 23:59:59.999...: fica o dia.
         return pd.Period(texto).end_time.normalize()
     return pd.Timestamp(texto if isinstance(valor, (str, Integral)) else valor)
+
+
+def _ler_limites(
+    inicio: str | date | int | None, fim: str | date | int | None
+) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
+    """
+    This function converts both limits of a window into its first and last day.
+
+    Args:
+        inicio: O limite inicial (:func:`_inicio_do_periodo`), ou None.
+        fim: O limite final (:func:`_fim_do_periodo`), ou None.
+
+    Returns:
+        tuple[pd.Timestamp | None, pd.Timestamp | None]: O primeiro e o último
+            dia; None onde não houver limite.
+
+    Raises:
+        ValueError: Se ``inicio`` for posterior ao último dia de ``fim`` (datas
+            trocadas: o resultado vazio substituía um ficheiro bom).
+    """
+    primeiro = None if inicio is None else _inicio_do_periodo(inicio)
+    ultimo = None if fim is None else _fim_do_periodo(fim)
+    if primeiro is not None and ultimo is not None and primeiro > ultimo:
+        msg = f"inicio ({inicio}) é posterior a fim ({fim})"
+        raise ValueError(msg)
+    return primeiro, ultimo
