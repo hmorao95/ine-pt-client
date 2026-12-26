@@ -660,6 +660,31 @@ def test_obter_limites_aaaamm(cliente: INEClient) -> None:
     assert df["periodo_cod"].unique().tolist() == ["S3A200503"]
 
 
+@pytest.mark.parametrize(
+    ("janela", "esperados"),
+    [
+        ({"inicio": "2005-11", "fim": "2006-01"}, ["200511", "200512", "200601"]),
+        ({"inicio": "2005-11", "fim": "2005-11"}, ["200511"]),
+        ({"inicio": "2006-02"}, ["200602"]),
+        ({"fim": "2005-10"}, ["200510"]),
+        ({"inicio": "2005", "fim": "2005"}, ["200510", "200511", "200512"]),
+        # Com dims[1], a janela recorta o resultado.
+        (
+            {"dims": {1: ["S18A200510", "S18A200512"]}, "inicio": "2005-11"},
+            ["200512"],
+        ),
+    ],
+)
+def test_obter_acumulado_recorta_pelo_ultimo_mes(
+    cliente: INEClient, janela: dict[str, Any], esperados: list[str]
+) -> None:
+    """This function checks that a window picks cumulative periods by their last month, not by the year."""
+    _ligar(cliente, FakeAPIAcumulado())
+    df = cliente.obter("0002743", **janela)
+    assert df["periodo_cod"].unique().tolist() == [f"S18A{m}" for m in esperados]
+    assert df["periodo"].dt.strftime("%Y%m").unique().tolist() == esperados
+
+
 def test_obter_confidencial(cliente: INEClient) -> None:
     """This function checks that confidential cells become NaN, with the reason in sinal_conv_desc."""
     fake = FakeAPI(confidencial=True)

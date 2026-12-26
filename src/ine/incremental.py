@@ -20,6 +20,11 @@ from wrapkit.incremental import (
 )
 from wrapkit.io import write_frame  # For rewriting the CSV in the column order
 
+from ine.periods import (
+    _ACUMULADO,  # For recognising cumulative rows in the tidy shape
+    _e_acumulado,  # For recognising cumulative period codes
+    parse_periodo,  # For the date of a cumulative period
+)
 from ine.tidy import _TIDY_DATA, _TIDY_UNIDADE, _TIDY_VALOR  # For the tidy column names
 
 if TYPE_CHECKING:
@@ -248,6 +253,110 @@ def _selecionar_novas(
     return fresco[escolhidas.to_numpy()].reset_index(drop=True)
 
 
+def _linhas_acumuladas(df: pd.DataFrame) -> pd.Series:
+    """
+    This function tells which tidy rows say in the unit that they are cumulative.
+
+    Args:
+        df: Linhas no formato tidy.
+
+    Returns:
+        pd.Series: True onde a unidade termina em ``year to date``.
+    """
+    unidade = df[_TIDY_UNIDADE].astype("string")
+    return unidade.str.endswith(_ACUMULADO).fillna(value=False).astype(bool)
+
+
+def _recusar_tidy_acumulado_antigo(
+    anterior: pd.DataFrame, fresco: pd.DataFrame, origem: object
+) -> None:
+    """
+    This function refuses tidy rows of a cumulative indicator stored by version 0.8.0 or earlier.
+
+    Essas versões davam a data 1 de janeiro a todos os períodos acumulados de
+    um ano: num CSV atualizado só ficava o último, que passaria agora por
+    janeiro. Reconhecem-se pela unidade, que não dizia que o valor é acumulado.
+
+    Args:
+        anterior: As linhas guardadas.
+        fresco: A extração fresca; só os seus indicadores acumulados contam.
+        origem: O caminho do ficheiro (ou a extração), para a mensagem.
+
+    Raises:
+        ValueError: Se houver linhas dessas.
+    """
+    tidy = {"indicator", _TIDY_UNIDADE}
+    if not (tidy <= set(fresco.columns) and tidy <= set(anterior.columns)):
+        return
+    acumulados = set(fresco.loc[_linhas_acumuladas(fresco), "indicator"])
+    antigas = anterior["indicator"].isin(acumulados) & ~_linhas_acumuladas(anterior)
+    if antigas.any():
+        nome = origem if isinstance(origem, (str, Path)) else "a extração anterior"
+        varcd = ", ".join(sorted(set(anterior.loc[antigas, "indicator"])))
+        msg = (
+            f"{nome}: {int(antigas.sum())} linhas do indicador acumulado {varcd} "
+            "foram guardadas pela versão 0.8.0 ou anterior, que dava a data 1 de "
+            "janeiro a todos os meses do ano, e podem faltar meses. Apague-as (ou "
+            "apague o ficheiro) e obtenha a série toda de novo, sem inicio nem fim"
+        )
+        raise ValueError(msg)
+
+
+def _datas_acumuladas_erradas(df: pd.DataFrame) -> pd.Series:
+    """
+    This function finds default-shape rows whose ``periodo`` is not the cumulative period's month.
+
+    Args:
+        df: Linhas guardadas; sem ``periodo_cod`` ou ``periodo`` (formato
+            tidy), nenhuma conta.
+
+    Returns:
+        pd.Series: True nas linhas acumuladas com outra data (até à versão
+            0.8.0, 1 de janeiro).
+    """
+    if not {"periodo_cod", "periodo"} <= set(df.columns):
+        return pd.Series(data=False, index=df.index)
+    meses = {
+        cod: parse_periodo(cod)
+        for cod in df["periodo_cod"].unique()
+        if _e_acumulado(cod)
+    }
+    # NaT nas linhas que não são acumuladas.
+    certas = pd.to_datetime(df["periodo_cod"].map(meses))
+    guardadas = pd.to_datetime(df["periodo"], errors="coerce")
+    return certas.notna() & (guardadas != certas)
+
+
+def _corrigir_datas_acumuladas(destino: Path, fresco: pd.DataFrame) -> int:
+    """
+    This function rewrites the wrong ``periodo`` dates of cumulative rows in a CSV.
+
+    A coluna ``periodo`` não é chave nem é comparada: sem isto, um ficheiro da
+    versão 0.8.0 ou anterior ficava com 1 de janeiro nas linhas antigas e o
+    mês nas novas.
+
+    Args:
+        destino: O CSV, já atualizado.
+        fresco: A extração fresca: sem períodos acumulados, o ficheiro nem se lê.
+
+    Returns:
+        int: O número de linhas corrigidas; se 0, o ficheiro fica intocado.
+    """
+    if "periodo_cod" not in fresco.columns or not any(
+        _e_acumulado(cod) for cod in fresco["periodo_cod"].unique()
+    ):
+        return 0
+    texto = pd.read_csv(destino, dtype=str, keep_default_na=False)
+    erradas = _datas_acumuladas_erradas(texto)
+    if erradas.any():
+        texto.loc[erradas, "periodo"] = [
+            f"{parse_periodo(cod):%Y-%m-%d}"
+            for cod in texto.loc[erradas, "periodo_cod"]
+        ]
+        write_frame(texto, destino, "csv")
+    return int(erradas.sum())
+
+
 def _colunas_guardadas(caminho: Path) -> list[str]:
     """
     This function returns the column names of a stored CSV, without reading its rows.
@@ -298,12 +407,18 @@ def _atualizar_csv(destino: Path, fresco: pd.DataFrame) -> UpdateResult:
     Raises:
         SchemaChangeError: Se o ficheiro tiver outras colunas além dos sinais
             de convenção (ex. o formato tidy num ficheiro do formato de sempre).
+        ValueError: Se o ficheiro, no formato tidy, tiver linhas de um indicador
+            acumulado guardadas pela versão 0.8.0 ou anterior.
     """
     guardadas = _colunas_guardadas(destino)
     if not guardadas and destino.exists() and destino.stat().st_size:
         # Só linhas em branco: não é extração, e o wrapkit lê um ficheiro de
         # zero bytes como primeira corrida.
         destino.write_bytes(b"")
+    if guardadas and _TIDY_UNIDADE in fresco and _linhas_acumuladas(fresco).any():
+        _recusar_tidy_acumulado_antigo(
+            pd.read_csv(destino, dtype=str, keep_default_na=False), fresco, destino
+        )
     medidas = set(_COLUNAS_VALOR)
     perdidas = [c for c in guardadas if c not in fresco.columns]
     ganhas = [c for c in fresco.columns if guardadas and c not in guardadas]

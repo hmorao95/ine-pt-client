@@ -17,7 +17,11 @@ import pytest  # For fixtures, approx, raises and parametrisation
 
 from ine import INEClient  # For the client under test
 from tests import test_client  # For patching the fake metadata
-from tests.test_client import FakeAPI, _ligar  # For the simulated INE API
+from tests.test_client import (
+    FakeAPI,  # For the simulated INE API
+    FakeAPIAcumulado,  # For the simulated cumulative indicator
+    _ligar,  # For connecting the client to them
+)
 
 if TYPE_CHECKING:
     from pathlib import Path  # For the temporary Parquet path
@@ -91,6 +95,21 @@ def test_tidy_unidade_com_potencia_de_dez(
     df = cliente.obter("0011889", tidy=True)
     assert df["unit"].unique().tolist() == ["Índice x 10^6"]
     assert df["value"].tolist() == antes["value"].tolist()
+
+
+def test_tidy_acumulado(cliente: INEClient) -> None:
+    """This function checks that cumulative periods have one date each and a unit that says so."""
+    _ligar(cliente, FakeAPIAcumulado())
+    df = cliente.obter("0002743", dims={2: ["ES"]}, tidy=True)
+    assert df["date"].dt.strftime("%Y-%m-%d").tolist() == [
+        "2005-10-01",
+        "2005-11-01",
+        "2005-12-01",
+        "2006-01-01",
+        "2006-02-01",
+    ]
+    assert df["value"].tolist() == [100, 200, 300, 400, 500]
+    assert df["unit"].unique().tolist() == ["Euro (€), year to date"]
 
 
 def test_tidy_sem_periodos(cliente: INEClient) -> None:

@@ -33,6 +33,11 @@ from ine.periods import _fim_do_periodo, _inicio_do_periodo  # For the limit hel
         ("June 2026", None, "2026-06-01"),  # rótulos mensais em inglês
         ("May 2024", None, "2024-05-01"),
         ("December 2005", None, "2005-12-01"),
+        # Mensal acumulado: a categ_ord é 1 de janeiro em todos os meses do ano.
+        ("S18A202501", "20250101", "2025-01-01"),
+        ("S18A202503", "20250101", "2025-03-01"),
+        ("S18A202512", "20250101", "2025-12-01"),
+        ("S18A202503", None, "2025-03-01"),
     ],
 )
 def test_parse_periodo_ok(

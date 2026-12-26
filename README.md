@@ -33,7 +33,8 @@ time series awkward to download. This client hides them:
   requests automatically.
 - Returns a tidy `pandas` DataFrame with a parsed date (`periodo`) and a
   numeric value (`valor`). Dates come from the metadata's `categ_ord`
-  (`AAAAMMDD`), with the textual label as a fallback.
+  (`AAAAMMDD`), with the textual label as a fallback, and from the period code
+  for cumulative periods (see Cumulative indicators).
 - Keeps INE's confidential cells as `NaN`, with the reason in `sinal_conv_desc`
   (for example "Dado confidencial").
 - Forces UTF-8 on responses (the API does not always declare it) and retries
@@ -95,7 +96,7 @@ df = cliente.obter(
 |---|---|
 | `varcd`, `indicador` | Indicator code and name |
 | `periodo_cod` | Period code, e.g. `S3A201501` |
-| `periodo` | Period start date (`pd.Timestamp`) |
+| `periodo` | Period start date (`pd.Timestamp`); for a cumulative period, the first day of its last month |
 | `periodo_label` | Period label, e.g. `Janeiro de 2015` |
 | `geocod`, `geodsg` | Geography code and name |
 | `dim_N`, `dim_N_t` | Code and label of every other dimension |
@@ -144,12 +145,12 @@ df = cliente.obter("0011889", dims={3: ["17", "20"]}, tidy=True)
 
 | Column | Content |
 |---|---|
-| `date` | Period start, `datetime64[ns]` (year → 1 Jan, quarter → first month, month → 1st) |
+| `date` | Period start, `datetime64[ns]` (year → 1 Jan, quarter → first month, month → 1st; cumulative period → 1st of its last month) |
 | `indicator` | Indicator code (`varcd`) |
 | `geo` | Geography code (`geocod`), when the indicator has one |
 | `dim_N` | Code of every other dimension (string) |
 | `value` | `float64` (`NaN` for confidential cells) |
-| `unit` | Unit of measure from the metadata, with the power of ten of the values (`Euro (€) x 10^6` for millions of euros; `<NA>` when absent) |
+| `unit` | Unit of measure from the metadata, with the power of ten of the values (`Euro (€) x 10^6` for millions of euros; `<NA>` when absent), ending in `, year to date` for cumulative values |
 
 These column names are in English (unlike the default output) so they line up
 with the other wrappers. Labels and convention signs are dropped; rows are
@@ -160,6 +161,18 @@ metadata), such as quarterly GDP in millions of euros. Values are returned as
 INE publishes them, never multiplied out. The default output has no unit
 column: read `cliente.metadados(varcd).unidade_valores`, which gives the same
 text as `unit` (`md.unidade` and `md.potencia10` hold the two parts).
+
+### Cumulative indicators
+
+Some indicators of trade in goods, such as `0002743` (exports by country), give
+each value accumulated from January (INE's frequency *Mensal acumulado*): the
+period `S18A202503` is January to March 2025. INE's metadata gives all twelve
+periods of a year the same date, 1 January, so the client dates each one by its
+last month: `periodo` (and `date` in the tidy shape) is 2025-03-01, and `inicio`
+and `fim` compare with that month. The figure for March includes January and
+February. The default output says so in `periodo_label` (`Janeiro a Março de
+2025`), and in the tidy shape the unit ends in `year to date` (`Euro (€), year to
+date`), so that the values do not pass for monthly ones.
 
 ### Polars
 
@@ -199,6 +212,11 @@ read with pandas' defaults: `pandas.read_csv` turns the code `NA` (Namibia) into
 missing value.
 
 Use the same shape (`tidy` or not) for a given file.
+
+Version 0.8.0 and earlier dated every cumulative period of a year 1 January, so a
+tidy file of a cumulative indicator kept only the last one. Such a file raises
+`ValueError`: delete it and fetch the series again. In a file of the default
+shape no row was lost, and the next `update_csv` corrects its `periodo` column.
 
 ### Parquet
 

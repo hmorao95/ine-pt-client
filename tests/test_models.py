@@ -58,6 +58,33 @@ def test_unidade_valores(
     assert md.unidade == unidade
 
 
+@pytest.mark.parametrize(
+    ("unidade", "potencia10", "esperada"),
+    [
+        ("Euro (€)", "0", "Euro (€), year to date"),
+        ("Euro (€)", "3", "Euro (€) x 10^3, year to date"),
+        (None, None, "year to date"),
+    ],
+)
+def test_unidade_valores_acumulados(
+    unidade: str | None, potencia10: str | None, esperada: str
+) -> None:
+    """This function checks that the unit says when the values accumulate from January."""
+    md = Metadados(
+        varcd="X",
+        nome="n",
+        periodicidade="Mensal acumulado",
+        primeiro=None,
+        ultimo=None,
+        unidade=unidade,
+        potencia10=potencia10,
+        decimais=None,
+        atualizado=None,
+        dimensoes=[Dimensao(1, "tempo", [Categoria(1, "S18A202503", "x", "20250101")])],
+    )
+    assert md.unidade_valores == esperada
+
+
 def test_metadados_dimensao_e_dim_tempo() -> None:
     """This function checks that dimensions are found by number and the time one by convention (1)."""
     md = Metadados(

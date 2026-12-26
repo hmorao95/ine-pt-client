@@ -27,7 +27,8 @@ period
   A time category. Its code (`periodo_cod`, e.g. `S3A201501`) and label (e.g.
   `Janeiro de 2015`) are parsed to the period start date (`periodo`, or `date`
   in the tidy shape) by {py:func}`~ine.periods.parse_periodo`, preferring the
-  metadata's `categ_ord` (`AAAAMMDD`).
+  metadata's `categ_ord` (`AAAAMMDD`). A cumulative period (`S18A202503`,
+  January to March 2025) gets the first day of its last month.
 
 batch
   A request for several periods at once (comma-separated `Dim1`). When the API

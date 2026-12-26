@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Monthly cumulative indicators (INE's *Mensal acumulado*: each value runs from
+  January to a month) have one date per period. INE's metadata dates all twelve
+  periods of a year 1 January, and the client used that date. Now a period is
+  dated by its last month: `S18A202503`, January to March 2025, is 2025-03-01 in
+  `periodo`, in `date` (tidy shape), in `Categoria.data` and in `parse_periodo`.
+  In INE's catalogue these are ten indicators of imports and exports of goods:
+  `0002740`, `0002741`, `0002743`, `0002744`, `0004170`, `0004173`, `0005717`,
+  `0005718`, `0008150` and `0008151`. Two faults end with this:
+  - `update_csv(tidy=True)` (`ine update-csv --tidy`) kept only one row a year,
+    the last period, without a warning (since 0.2.0), and
+    `new_observations(tidy=True)` returned unchanged rows as revised;
+  - `inicio` and `fim` cut these indicators by calendar year (since 0.1.0):
+    `inicio="2025-03"` dropped all of 2025 and `fim="2025-06"` kept the periods
+    up to December.
+
+  In the tidy shape, `unit` now ends in `, year to date` for these indicators
+  (`Euro (€), year to date`), as do `Metadados.unidade_valores` and the unit that
+  `ine metadados` prints, so that the values do not pass for monthly ones.
+
+  **Stored files of these ten indicators:**
+  - tidy CSVs written by `update_csv` lack months: delete them and fetch the
+    series again, without `inicio` or `fim`. `update_csv` and
+    `new_observations` refuse such a file with a `ValueError` that says so;
+  - tidy extracts (CSV, JSON or Parquet from `obter` or `to_parquet`) have every
+    row but not its month: fetch them again;
+  - CSVs in the default shape have the right rows and period codes. The next
+    `update_csv` that brings data corrects their `periodo` column, which does
+    not count as a revision. A file first fetched with `inicio` or `fim` may
+    lack periods: run `update_csv` once without them;
+  - other extracts in the default shape (JSON, Parquet, or a CSV that is not
+    updated) have 1 January in `periodo`: fetch them again, or use `periodo_cod`.
+
+  Other indicators are unchanged.
 - `new_observations` with a CSV path read the code `NA` (Namibia) as a missing
   value and returned its rows as new on every run (since 0.2.0). `update_csv` was
   right. If you appended those rows to a file, it holds them more than once:

@@ -30,6 +30,11 @@ _TRIMESTRE_RE = re.compile(
 )
 # Código trimestral do INE: S5A + ano + trimestre (ex. S5A20262, 2.º de 2026).
 _CODIGO_TRIMESTRE_RE = re.compile(r"^S5A(\d{4})([1-4])$")
+# Código mensal acumulado do INE: S18A + ano + último mês (S18A202503, de janeiro
+# a março de 2025). A categ_ord é 1 de janeiro em todos os períodos do ano.
+_CODIGO_ACUMULADO_RE = re.compile(r"S18A\d{4}(?:0[1-9]|1[0-2])")
+# O que a unidade diz dos valores acumulados (ver ``Metadados.unidade_valores``).
+_ACUMULADO = "year to date"
 # Rótulo semestral: '1.º Semestre de 2024' (PT) ou '2nd Semester 2024' (EN).
 _SEMESTRE_RE = re.compile(r"(\d)\s*\.?\s*[a-z]{0,2}\s*semest(?:re|er)")
 # Rótulo de um intervalo de anos ('2014 / 2015', '2023/2024', '2023-2024'), como
@@ -77,6 +82,19 @@ _SEMESTRES_ANO = 2
 _MESES_ANO = 12
 
 
+def _e_acumulado(codigo: object) -> bool:
+    """
+    This function tells whether a period code is cumulative (from January to a month).
+
+    Args:
+        codigo: Código do período, ex. «S18A202503».
+
+    Returns:
+        bool: True para um código mensal acumulado do INE.
+    """
+    return _CODIGO_ACUMULADO_RE.fullmatch(str(codigo)) is not None
+
+
 # Cascata de interpretações por ordem de prioridade: os vários retornos são o desenho.
 # ruff: ignore[complex-structure, too-many-return-statements, too-many-branches]
 def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaTType:
@@ -91,6 +109,10 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     como o ano letivo) fica por interpretar (``pd.NaT``): sem a ``categ_ord``
     (``20140901``) não se sabe em que mês começa.
 
+    Um período mensal acumulado (o código ``S18A202503``, de janeiro a março de
+    2025) é a exceção: conta pelo seu último mês (2025-03-01), mesmo com
+    ``categ_ord``, que é 1 de janeiro em todos os períodos do ano.
+
     Args:
         chave: Código («S3A200501») ou rótulo («Janeiro de 2005») do período.
         ordem: Valor ``categ_ord`` da metainformação (AAAAMMDD), se conhecido.
@@ -98,6 +120,10 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
     Returns:
         pd.Timestamp: Data correspondente, ou ``pd.NaT`` se nada coincidir.
     """
+    texto = str(chave)
+    # Mensal acumulado: só o código distingue os meses, a categ_ord não.
+    if _e_acumulado(texto):
+        return pd.Timestamp(year=int(texto[4:8]), month=int(texto[8:]), day=1)
     # 1) categ_ord é a fonte mais fiável: AAAAMMDD já traz ano, mês e dia.
     if ordem:
         m = _ORD_RE.match(str(ordem).strip())
@@ -105,7 +131,6 @@ def parse_periodo(chave: object, ordem: str | None = None) -> pd.Timestamp | NaT
             ano_o, mes_o, dia_o = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
             return pd.Timestamp(year=ano_o, month=max(mes_o, 1), day=max(dia_o, 1))
 
-    texto = str(chave)
     # Um intervalo de anos não é AAAA-MM ('2023/20' dava o mês 20) nem o ano
     # 2023 em janeiro: o mês de início é desconhecido, fica NaT.
     if _INTERVALO_ANOS_RE.match(texto):

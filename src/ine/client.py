@@ -62,12 +62,16 @@ from wrapkit.log import package_logger  # For the package's logger
 from ine.incremental import (
     _atualizar_csv,  # For the CSV update on wrapkit's update_frame
     _colunas_chave,  # For the columns that identify a row
+    _corrigir_datas_acumuladas,  # For dating old cumulative rows in a CSV
+    _datas_acumuladas_erradas,  # For spotting cumulative rows dated 1 January
     _ler_existente,  # For reading the earlier extraction
+    _recusar_tidy_acumulado_antigo,  # For refusing a tidy file that lost months
     _selecionar_novas,  # For picking the new and revised rows
 )
 from ine.models import Categoria, Dimensao, Metadados  # For the metadata data classes
 from ine.parsing import to_number  # For converting values to numbers
 from ine.periods import (
+    _e_acumulado,  # For recognising cumulative periods
     _fim_do_periodo,  # For the last day of the end limit
     _inicio_do_periodo,  # For the first day of the start limit
     parse_periodo,  # For turning period keys into dates
@@ -637,6 +641,11 @@ class INEClient(BaseClient):
         Os rótulos e os sinais de convenção ficam de fora; as linhas vêm
         ordenadas pelas dimensões e depois pela data.
 
+        Um período mensal acumulado («Janeiro a Março de 2025») conta pelo seu
+        último mês (2025-03-01) em ``periodo``, em ``date`` e nos limites
+        ``inicio`` e ``fim``; no formato tidy, a unidade termina em ``year to
+        date``.
+
         Args:
             varcd: Código do indicador.
             dims: Filtros por dimensão: número da dimensão -> código ou lista de
@@ -923,7 +932,9 @@ class INEClient(BaseClient):
         linhas que faltam: períodos novos e combinações de dimensões nunca
         obtidas. Com ``include_revisions`` (por omissão) devolve também as
         linhas cujo valor (ou sinal de convenção) o INE entretanto reviu. É a
-        peça sem ficheiro por detrás de :meth:`update_csv`.
+        peça sem ficheiro por detrás de :meth:`update_csv`, e recusa como ela
+        uma extração tidy de um indicador acumulado feita pela versão 0.8.0 ou
+        anterior.
 
         Args:
             existing: A extração anterior (DataFrame) ou o caminho de um CSV.
@@ -946,6 +957,14 @@ class INEClient(BaseClient):
             return fresco
         chave = _colunas_chave(fresco)
         anterior = _ler_existente(existing, fresco, chave)
+        _recusar_tidy_acumulado_antigo(anterior, fresco, existing)
+        if _datas_acumuladas_erradas(anterior).any():
+            logger.warning(
+                "varcd=%s: a extração anterior tem períodos acumulados com a data "
+                "1 de janeiro (versão 0.8.0 ou anterior) e as linhas novas têm a "
+                "do último mês; obtenha-a de novo antes de as juntar",
+                varcd,
+            )
         novas = _selecionar_novas(
             fresco, anterior, chave, include_revisions=include_revisions
         )
@@ -973,6 +992,11 @@ class INEClient(BaseClient):
         os mesmos dados dão os mesmos bytes em todas as corridas. Um ficheiro
         com outras colunas (outro formato; os sinais de convenção à parte)
         levanta ``wrapkit.incremental.SchemaChangeError``.
+
+        Até à versão 0.8.0, os períodos mensais acumulados de um ano tinham
+        todos a data 1 de janeiro. Num ficheiro desses, a coluna ``periodo`` é
+        corrigida; no formato tidy, em que se perderam meses, o ficheiro é
+        recusado com ``ValueError`` e tem de ser apagado e obtido de novo.
 
         Args:
             path: CSV a criar ou atualizar.
@@ -1009,6 +1033,13 @@ class INEClient(BaseClient):
                 destino,
                 resultado.rows,
             )
+        corrigidas = _corrigir_datas_acumuladas(destino, fresco)
+        if corrigidas:
+            logger.info(
+                "Data (periodo) corrigida em %d linhas acumuladas de %s",
+                corrigidas,
+                destino,
+            )
         return resultado.changes
 
     # -- Conversão -------------------------------------------------------- #
@@ -1038,12 +1069,14 @@ class INEClient(BaseClient):
         for rotulo, registos in dados.items():
             bloco = pd.DataFrame(registos)
             cat = cat_por_desc.get(rotulo)
+            # Só o código distingue os períodos acumulados de um ano.
+            chave = cat.codigo if cat and _e_acumulado(cat.codigo) else rotulo
             bloco.insert(0, "periodo_cod", cat.codigo if cat else "")
             # Um NaT escalar é aceite em runtime; os stubs do pandas omitem NaTType.
             bloco.insert(
                 1,
                 "periodo",
-                parse_periodo(rotulo, cat.ordem if cat else None),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+                parse_periodo(chave, cat.ordem if cat else None),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             )
             bloco.insert(2, "periodo_label", rotulo)
             frames.append(bloco)
