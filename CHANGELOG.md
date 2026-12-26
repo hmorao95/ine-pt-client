@@ -42,13 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - other extracts in the default shape (JSON, Parquet, or a CSV that is not
     updated) have 1 January in `periodo`: fetch them again, or use `periodo_cod`.
 
-  Other indicators are unchanged.
+  Other indicators are unchanged. If INE gives several periods of one of them the
+  same date, `tidy=True` now logs a warning, since `update_csv` would keep only one.
 - `metadados()` and `ine metadados` give the category codes that INE accepts in
   a filter and writes in the data (`cat_id`, no longer `categ_cod`). In the
   indicators by country of destination (two were checked) the two differ for the
   aggregates of the 27 member states of 2007 to 2013: `INTRA_UE27` and
   `EXTRA_UE27` were shown as `INTRA_UE27_2007` and `EXTRA_UE27_2007`, and INE
-  refused a request with those codes or with the full list from the metadata.
+  refused a request with those codes or with the full list from the metadata. The
+  union of 27 states since 2020 has codes of its own, `INTRA_UE27_2020` and
+  `EXTRA_UE27_2020`, before and after this change.
 - `new_observations` with a CSV path read the code `NA` (Namibia) as a missing
   value and returned its rows as new on every run (since 0.2.0). `update_csv` was
   right. If you appended those rows to a file, it holds them more than once:

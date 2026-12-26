@@ -11,9 +11,13 @@ from wrapkit.frames import (
     empty_tidy,  # For the empty tidy frame
     tidy_frame,  # For the shared tidy layout
 )
+from wrapkit.log import package_logger  # For the package's logger
 
 if TYPE_CHECKING:
     import polars as pl  # For the polars return type
+
+# O mesmo logger do cliente (``ine``).
+logger = package_logger("ine")
 
 # Colunas do formato tidy comum a todos os wrappers (em inglês, para se juntarem).
 _TIDY_DATA = "date"
@@ -28,7 +32,9 @@ def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
 
     Fica com ``date``, as dimensões ``indicator`` (``varcd``), ``geo``
     (``geocod``, se existir) e ``dim_N`` (códigos, em texto), ``value`` e
-    ``unit``, por esta ordem; descarta rótulos e sinais de convenção.
+    ``unit``, por esta ordem; descarta rótulos e sinais de convenção. Avisa se
+    períodos diferentes tiverem a mesma data: sem o código do período, nada os
+    distingue neste formato, e um CSV atualizado só guarda um deles.
 
     Args:
         df: Resultado de ``obter`` no formato de sempre (pode vir vazio).
@@ -46,6 +52,15 @@ def _formato_tidy(df: pd.DataFrame, unidade: str | None) -> pd.DataFrame:
     dims = [nome for _, nome in origem]
     if df.empty:
         return empty_tidy(dims)
+    por_data = df.groupby("periodo", dropna=False)["periodo_cod"].unique()
+    repetidos = [cods for cods in por_data if len(cods) > 1]
+    if repetidos:
+        logger.warning(
+            "varcd=%s: períodos diferentes com a mesma data (%s); o formato tidy "
+            "não os distingue e o update_csv só guarda um: use o formato de sempre",
+            df["varcd"].iloc[0],
+            ", ".join(repetidos[0]),
+        )
     # O wrapkit dá a ordem das colunas, os tipos e a ordenação comuns; uma
     # unidade em falta (ou vazia) fica <NA>.
     tidy = pd.DataFrame(

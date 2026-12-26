@@ -139,6 +139,11 @@ February. The default output says so in `periodo_label` (`Janeiro a Março de
 `Euro (€), acumulado desde janeiro`, or `Euro (€), year to date` with
 `lang="EN"`.
 
+These indicators are recognised by their period codes (`S18A`, year, month), so a
+new one of this kind is dated the same way. If INE gives several periods of any
+other indicator one date, `tidy=True` logs a warning, since `update_csv` would keep
+only one of them; use the default shape then.
+
 ## Polars
 
 `as_polars=True` returns a [polars](https://pola.rs/) DataFrame (also with

@@ -288,7 +288,7 @@ class FakeAPIAcumulado:
     """
 
     #: Código e rótulo de cada período; o valor em ES é a posição, vezes 100.
-    PERIODOS = (
+    PERIODOS: tuple[tuple[str, str], ...] = (
         ("S18A200510", "Janeiro a Outubro de 2005"),
         ("S18A200511", "Janeiro a Novembro de 2005"),
         ("S18A200512", "Janeiro a Dezembro de 2005"),

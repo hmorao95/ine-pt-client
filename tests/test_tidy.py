@@ -112,6 +112,27 @@ def test_tidy_acumulado(cliente: INEClient) -> None:
     assert df["unit"].unique().tolist() == ["Euro (€), acumulado desde janeiro"]
 
 
+def test_tidy_avisa_de_periodos_com_a_mesma_data(
+    cliente: INEClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that periods the tidy shape cannot tell apart give a warning that names them."""
+    fake = FakeAPIAcumulado()
+    _ligar(cliente, fake)
+    with caplog.at_level("WARNING", logger="ine"):
+        cliente.obter("0002743", tidy=True)
+        assert not caplog.text
+        # Uma frequência acumulada desconhecida: a categ_ord é a mesma no ano todo.
+        fake.PERIODOS = (
+            ("S99A20051", "Janeiro a Março de 2005"),
+            ("S99A20052", "Janeiro a Junho de 2005"),
+        )
+        cliente.obter("0002743")
+        assert not caplog.text
+        df = cliente.obter("0002743", tidy=True)
+    assert set(df["date"]) == {pd.Timestamp("2005-01-01")}
+    assert "S99A20051, S99A20052" in caplog.text
+
+
 def test_tidy_sem_periodos(cliente: INEClient) -> None:
     """This function checks that an empty window gives an empty tidy frame, but with the right columns."""
     df = cliente.obter("0011889", inicio="2030-01-01", tidy=True)
